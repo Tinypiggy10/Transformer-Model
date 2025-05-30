@@ -10,14 +10,27 @@ class PositionalEncoding(nn.Module):
     Adds positional encoding to the input embeddings to give the model
     information about the sequence order.
     """
-    def __init__(self, d_model, max_seq_length=5000):
+    def __init__(self, d_model, max_seq_length=4096):
         super().__init__()
-        
+
         # Create positional encoding matrix
         pe = torch.zeros(max_seq_length, d_model)
-        position = torch.arange(0, max_seq_length, dtype=torch.float).unsqueeze(1)
+        position = torch.arange(0, max_seq_length, dtype=torch.float).unsqueeze(1) #unsqueezed to make same shape to allow for tensor multiplication?
         div_term = torch.exp(torch.arange(0, d_model, 2).float() * (-math.log(10000.0) / d_model))
-        
+
+        """
+        WHEN INDEXING TENSORS:
+        tensor[1d_start:1d_end:1d_step, 2d_start:2d_end:2d_step, ...]
+
+        IN THIS CASE:
+        pe = [[7,8,9]
+              [4,5,6]  
+              [1,2,3]]
+
+        torch.flatten(pe[:,1:2]) = [8,5,2]
+        pe[:3,::2] = [[7,9]
+                      [4,6]]
+        """
         # Apply sine to even indices
         pe[:, 0::2] = torch.sin(position * div_term)
         # Apply cosine to odd indices

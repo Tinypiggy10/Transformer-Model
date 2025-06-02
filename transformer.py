@@ -1,16 +1,6 @@
-import torch, os
+import torch
 import torch.nn as nn
-import torch.optim as optim
 import math
-import numpy as np
-import matplotlib as plt
-from torch.utils.data import DataLoader
-
-#parameters
-vocab_size = 50257
-d_model = 1024
-max_len = 2048
-num_heads = 16
 
 class Embedding(nn.Module):  # Correct inheritance
     def __init__(self, vocab_size=50257, d_model=1024):
@@ -87,7 +77,7 @@ class Transformer(nn.Module):  # Correct inheritance
         self.embedding = Embedding(vocab_size, d_model)
         self.positional_encoding = Positional_Encoding(d_model, max_len)
         self.transformer_blocks = nn.ModuleList([Transformer_Block(d_model, num_heads) for _ in range(num_layers)])
-        self.output_layer = nn.Linear(d_model, vocab_size)  # Projects final token to vocab size
+        self.output_layer = nn.Linear(d_model, vocab_size)  # Projects a token to vocab size
 
     def forward(self, x):
         x = self.embedding(x)
@@ -95,57 +85,3 @@ class Transformer(nn.Module):  # Correct inheritance
         for block in self.transformer_blocks:
             x = block(x)
         return self.output_layer(x[:, -1, :])  # Project only the last vector (final token) to vocab size
-
-def sample_token(logits, k=5, temp=1.0):  # Renamed for clarity
-    top_k_logits, top_k_indices = torch.topk(logits, k)  # Get top-K logits and their indices
-    scaled_logits = top_k_logits / temp  # Scale logits by temperature
-    probabilities = torch.softmax(scaled_logits, dim=-1)  # Convert scaled logits to probabilities
-    sampled_index = torch.multinomial(probabilities, num_samples=1).item()  # Sample from top-K probabilities
-    return top_k_indices[sampled_index]  # Return the index of the sampled token
-
-class CustomDataLoader:
-    def __init__(self, data, batch_size=32):
-        self.data = data
-        self.batch_size = batch_size
-        self.num_batches = math.ceil(len(data) / batch_size)
-
-    def __iter__(self):
-        for i in range(self.num_batches):
-            batch = self.data[i * self.batch_size:(i + 1) * self.batch_size]
-            inputs = torch.tensor([item[0] for item in batch], dtype=torch.long)
-            targets = torch.tensor([item[1] for item in batch], dtype=torch.long)
-            yield inputs, targets
-
-    def __len__(self):
-        return self.num_batches
-
-def train(model, dataloader, optimizer, criterion, device, epochs=10):
-    model.train()
-    for epoch in range(epochs):
-        total_loss = 0
-        for batch in dataloader:
-            inputs, targets = batch
-            inputs, targets = inputs.to(device), targets.to(device)
-
-            optimizer.zero_grad()
-            outputs = model(inputs)
-            loss = criterion(outputs.view(-1, outputs.size(-1)), targets.view(-1))
-            loss.backward()
-            optimizer.step()
-
-            total_loss += loss.item()
-
-        print(f'Epoch {epoch + 1}/{epochs}, Loss: {total_loss / len(dataloader)}')
-
-def main():
-    # Example usage
-    model = Transformer(vocab_size, d_model, max_len, num_heads)
-    data = [(np.random.randint(0, vocab_size, max_len), np.random.randint(0, vocab_size, max_len)) for _ in range(1000)]
-    dataloader = CustomDataLoader(data, batch_size=32)
-    optimiser = optim.Adam(model.parameters(), lr=0.001)
-    criterion = nn.CrossEntropyLoss()
-    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-    train(model, dataloader, optimiser, criterion, device, epochs=10)
-
-if __name__ == "__main__":
-    main()

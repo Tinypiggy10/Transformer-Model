@@ -74,9 +74,13 @@ class Transformer_Block(nn.Module):  # Correct inheritance
 class Transformer(nn.Module):  # Correct inheritance
     def __init__(self, vocab_size=50257, d_model=1024, max_len=2048, num_heads=16, num_layers=12):
         super().__init__()
+        print("initializing embedding table...")
         self.embedding = Embedding(vocab_size, d_model)
+        print("initializing positional encoding...")
         self.positional_encoding = Positional_Encoding(d_model, max_len)
+        print("initializing transformer blocks...")
         self.transformer_blocks = nn.ModuleList([Transformer_Block(d_model, num_heads) for _ in range(num_layers)])
+        print("initializing output layer...")
         self.output_layer = nn.Linear(d_model, vocab_size)  # Projects a token to vocab size
 
     def forward(self, x):
@@ -84,4 +88,5 @@ class Transformer(nn.Module):  # Correct inheritance
         x = self.positional_encoding(x)
         for block in self.transformer_blocks:
             x = block(x)
-        return self.output_layer(x[:, -1, :])  # Project only the last vector (final token) to vocab size
+        return self.output_layer(x)  # Project to vocab size
+        #return self.output_layer(x[:, -1, :])  # Project only the last vector (final token) to vocab size

@@ -9,6 +9,9 @@ import tokenizers
 from transformer import Transformer
 import gen_vocab
 import time
+import sys
+import select
+import signal
 
 #parameters
 vocab_size = 50257
@@ -95,21 +98,22 @@ def datasetget():
                 try:
                     limit = int(lines * float(limit_percentage))  # Calculate the limit based on the percentage
                 except ValueError:
-                    print("Invalid input for limit percentage. Using 100% of the dataset.")
-                    limit = lines
-                cols = input("Useful Rows for " + file + " (1,2,5...): ")
-                for counter, row in enumerate(rows):  # Iterate over the stored rows
-                    if counter >= limit:
-                        break
-                    try:
-                        for col in cols.split(','):
-                            corpus.append(row[int(col)])  # Flatten rows into strings and add to corpus
-                    except ValueError:
-                        print("ValueError: Row " + str(counter) + " does not have enough columns.")
-                        continue
-                    except IndexError:
-                        print("IndexError: Row " + str(counter) + "does not have enough columns.")
-                        continue
+                    print("Invalid input for limit percentage. Skipping Dataset...")
+                    limit = 0
+                if limit > 0:
+                    cols = input("Useful Rows for " + file + " (1,2,5...): ")
+                    for counter, row in enumerate(rows):  # Iterate over the stored rows
+                        if counter >= limit:
+                            break
+                        try:
+                            for col in cols.split(','):
+                                corpus.append(row[int(col)])  # Flatten rows into strings and add to corpus
+                        except ValueError:
+                            print("ValueError: Row " + str(counter) + " does not have enough columns.")
+                            continue
+                        except IndexError:
+                            print("IndexError: Row " + str(counter) + "does not have enough columns.")
+                            continue
     return corpus
 
 
@@ -133,24 +137,74 @@ def format_time(seconds):
     
     return ", ".join(parts)
 
+def get_adaptive_lr(current_loss, base_lr=0.001, min_lr=1e-5, max_lr=1e-2):
+    """
+    Calculate adaptive learning rate based on current loss.
+    Uses sigmoid to ensure smooth transitions and bound the output.
+    """
+    # Scale loss to a reasonable range using log
+    scaled_loss = math.log1p(current_loss)
+    # Inverse relationship: higher loss = lower learning rate
+    lr = base_lr / (1 + scaled_loss)
+    # Ensure learning rate stays within bounds
+    return max(min_lr, min(lr, max_lr))
+
+
+def check_for_pause():
+    if select.select([sys.stdin], [], [], 0.0)[0]:
+        if sys.stdin.readline().strip() == "PAUSE":
+            pausetime = time.time()
+            input("\n\nTraining paused. Press Enter to continue...")
+            pause_duration = time.time() - pausetime
+            return pause_duration
+    return None
+
+
+def check_for_break():
+    # Check if there's input waiting
+    if select.select([sys.stdin], [], [], 0.0)[0]:
+        # Read the input
+        if sys.stdin.readline().strip() == "BREAK":
+            return True
+    return False
+
 def train(model, dataloader, optimizer, criterion, device, epochs=10):
     model.train()
     training_start_time = time.time()
+    total_pause_time = 0
     print("\nTraining Started!")
+    print("Type 'BREAK' at any time to stop training and save the model.")
+
+    # Track best loss for learning rate adaptation
+    best_loss = float('inf')
+    current_lr = 0.001  # Initial learning rate
+
     for epoch in range(epochs):
         total_loss = 0
         epoch_start_time = time.time()
+        
         for batch_idx, batch in enumerate(dataloader):
+            # Check for break command
+            pause_dur = check_for_pause()
+            if pause_dur is not None:
+                print(f"\nTraining paused for {format_time(pause_dur)}")
+                total_pause_time += pause_dur
+            if check_for_break():
+                print("\nBreaking from training loop...")
+                return
+            sys.stdin.flush()
+                
             batch_start_time = time.time()
             inputs, targets = batch
             if inputs.size(0) == 0 or inputs.size(1) == 0:
                 print(f"Skipping empty batch {batch_idx}")
                 continue
-                
+            
             #print(f"Batch {batch_idx} shapes - inputs: {inputs.shape}, targets: {targets.shape}")
             inputs, targets = inputs.to(device), targets.to(device)
 
             optimizer.zero_grad()
+    
             try:
                 # Forward pass
                 outputs = model(inputs)  # Output shape: [batch_size, seq_len, vocab_size]
@@ -164,26 +218,43 @@ def train(model, dataloader, optimizer, criterion, device, epochs=10):
                 optimizer.step()
                 total_loss += loss.item()
 
+                #Batch Summary prints
                 print(f"\n\nCurrent Epoch: [{epoch + 1}/{epochs}]")
                 print(f"Batches Completed: [{batch_idx + 1}/{len(dataloader)}]")
                 print("Batch Loss:", loss.item())
-                print("Running Epoch Loss:", total_loss)
+                print(f"Average Batch Loss: {total_loss / (batch_idx + 1):.4f}")
                 print(f"Batch Time: {format_time(time.time() - batch_start_time)}")
-                print(f"Running Epoch Time: {format_time(time.time() - epoch_start_time)}")
-                print(f"Running Training Time: {format_time(time.time() - training_start_time)}")
+                print(f"Average Batch Time: {format_time((time.time() - epoch_start_time) / (batch_idx + 1))}")
+                print(f"Running Epoch Time: {format_time(time.time() - epoch_start_time - total_pause_time)}")
+                print(f"Projected Epoch Time Remaining: {format_time((time.time() - epoch_start_time - total_pause_time)/(batch_idx + 1) * (len(dataloader) - batch_idx))}")
+                print(f"Running Training Time: {format_time(time.time() - training_start_time - total_pause_time)}")
+                print(f'Projected Total Time Remaining: {format_time((time.time() - training_start_time - total_pause_time)/(epoch * len(dataloader) + batch_idx + 1) * (epochs * len(dataloader) - (epoch * len(dataloader) + batch_idx)))}')
+                print(f"Current Learning Rate: {current_lr:.6f}")
+       
 
             except Exception as e:
                 print(f"ERROR OCCURED: Batch {batch_idx} shapes - outputs: {outputs.shape}, targets: {targets.shape}")
                 print(f"Error in batch {batch_idx}: {e}")
                 continue
 
+        # Calculate average loss for the epoch
         avg_loss = total_loss / len(dataloader)
+        
+        # Update learning rate based on average epoch loss
+        current_lr = get_adaptive_lr(avg_loss)
+        for param_group in optimizer.param_groups:
+            param_group['lr'] = current_lr
+            
+        # Epoch summary prints
         print(f'\n\n\nEpoch [{epoch + 1}/{epochs}]')
         print(f'Average Loss: {avg_loss:.4f}')
-        print(f'Epoch Time: {format_time(time.time() - epoch_start_time)}')
-        print(f'Total Training Time: {format_time(time.time() - training_start_time)}')
+        print(f'Next Learning Rate: {current_lr:.6f}')
+        print(f'Epoch Time: {format_time(time.time() - epoch_start_time - total_pause_time)}')
+        print(f'Average Batch Time: {format_time((time.time() - epoch_start_time - total_pause_time) / len(dataloader))}')
+        print(f'Average epoch time: {format_time((time.time() - training_start_time - total_pause_time) / (epoch + 1))}')
+        print(f'Running Training Time: {format_time(time.time() - training_start_time - total_pause_time)}')
+        print("Type 'BREAK' to stop training and save the model")
         print('-' * 50)
-
 
 
 def sample_token(logits, k=5, temp=1.0):
@@ -194,22 +265,42 @@ def sample_token(logits, k=5, temp=1.0):
     return top_k_indices[sampled_index]  # Return the index of the sampled token
 
 
-def save_model(model, path):
+def save_model(model, optimizer, path):
     torch.save({
         'model_state_dict': model.state_dict(),
+        'optimizer_state_dict': optimizer.state_dict(),
     }, path)
 
 
-def load_model(model, path):
-    checkpoint = torch.load(path)
+def load_model(model, optimizer, path):
+    checkpoint = torch.load(path, weights_only=True)
     model.load_state_dict(checkpoint['model_state_dict'])
-    return model
+    if 'optimizer_state_dict' in checkpoint:
+        try:
+            optimizer.load_state_dict(checkpoint['optimizer_state_dict'])
+            print("Optimizer state loaded successfully!")
+        except Exception as e:
+            print(f"Warning: Could not load optimizer state: {e}")
+            print("Continuing with fresh optimizer...")
+    else:
+        print("No optimizer state found in checkpoint. Using fresh optimizer...")
+    return model, optimizer
 
 
 def main():
+    #signal handler runs emergency save on interrupt
+    def signal_handler(sig, frame):
+        print('\nReceived interrupt signal. Saving model before exit...')
+        save_path = os.path.join('saved_models', 'emergency_save.pt')
+        os.makedirs('saved_models', exist_ok=True)
+        save_model(model, optimiser, save_path)
+        print(f'Emergency save completed to: {save_path}')
+        sys.exit(0)
+
     # Model loading/creation logic
     load_choice = input("Would you like to load an existing model? (y/n): ").lower()
     model = None
+    optimiser = None
     
     if load_choice == 'n':
         print("Generating a new model with default parameters...")
@@ -217,20 +308,33 @@ def main():
         print("New model created!")
     else:   
         while True:
-            model_name = input("Enter the model name (or GEN_NEW to create new): ")
+            model_name = input("Enter the model name (Default 'main_model', GEN_NEW for new): ")
+            if not model_name:
+                model_name = 'main_model'
             if model_name == "GEN_NEW":
                 print("Generating a new model with default parameters...")
                 model = Transformer(vocab_size, d_model, max_len, num_heads, num_layers)
+                print("New model created!")
                 break
             try:
                 model = Transformer(vocab_size, d_model, max_len, num_heads, num_layers)
-                model = load_model(model, f'saved_models/{model_name}.pt')
+                optimiser = optim.Adam(model.parameters(), lr=0.001)
+                if not model_name.endswith('.pt'):
+                    model_name += '.pt'
+                model, optimiser = load_model(model, optimiser, f'saved_models/{model_name}')
                 break
             except FileNotFoundError:
                 print(f"Model {model_name} not found. Please try again.")
+            except Exception as e:
+                print(f"Error loading model: {e}")
+                continue
+
+    # Initialize optimizer if not already created
+    if optimiser is None:
+        print("Initializing new optimizer...")
+        optimiser = optim.Adam(model.parameters(), lr=0.001)
 
     data = datasetget()
-    
     try:
         tokenizer = load_tokenizer('bpe_tokenizer.json')
     except FileNotFoundError:
@@ -274,12 +378,28 @@ def main():
     except ValueError:
         print("Invalid input, using default 10 epochs...")
         epochs = 10  
+    signal.signal(signal.SIGINT, signal_handler)
     print("Starting training...")
     train(model, dataloader, optimiser, criterion, device, epochs)
 
     # Save model
-    save_model(model, 'saved_models/transformer_model.pt')
-    
+    print("\n\nTraining complete! Would you like to save the model? (y/n): ")
+    save_choice = input().lower()
+    if save_choice != 'n':
+        model_name = input("Enter a name for the saved model (default: main_model): ").strip()
+        if not model_name:
+            model_name = 'main_model'
+        if not model_name.endswith('.pt'):
+            model_name += '.pt'
+        
+        save_path = os.path.join('saved_models', model_name)
+        # Ensure the directory exists
+        os.makedirs('saved_models', exist_ok=True)
+        print(f"Saving model and optimizer state to {save_path}...")
+        save_model(model, optimiser, save_path)
+        print(f"Model and optimizer state saved as: {save_path}")
+    else:
+        print("Model not saved.")
 
 if __name__ == "__main__":
     main()

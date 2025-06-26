@@ -12,7 +12,7 @@ class BPE:
         self.trainer = tokenizers.trainers.BpeTrainer(
         vocab_size=50257,
         min_frequency=1,
-        special_tokens=["<unk>", "<pad>", "<s>", "</s>", "<mask>"]
+        special_tokens=["<unk>", "<pad>", "<s>", "</s>", "<mask>", "<user>", "<bot>"]
     )
 def main():
     corpus = []

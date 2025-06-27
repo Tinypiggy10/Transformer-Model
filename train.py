@@ -150,49 +150,45 @@ def get_adaptive_lr(current_loss, base_lr=0.001, min_lr=1e-5, max_lr=1e-2):
     return max(min_lr, min(lr, max_lr))
 
 
-def check_for_pause():
+def check_for_interrupt():
     if select.select([sys.stdin], [], [], 0.0)[0]:
-        if sys.stdin.readline().strip() == "PAUSE":
+        command = sys.stdin.readline().strip()
+        if command == "PAUSE":
             pausetime = time.time()
             input("\n\nTraining paused. Press Enter to continue...")
             pause_duration = time.time() - pausetime
-            return pause_duration
-    return None
-
-
-def check_for_break():
-    # Check if there's input waiting
-    if select.select([sys.stdin], [], [], 0.0)[0]:
-        # Read the input
-        if sys.stdin.readline().strip() == "BREAK":
-            return True
-    return False
+            return False, pause_duration
+        elif command == "BREAK":
+            print("Break command received. Stopping training...")
+            return True, 0
+    return False, None
 
 def train(model, dataloader, optimizer, criterion, device, epochs=10):
     model.train()
     training_start_time = time.time()
     total_pause_time = 0
     print("\nTraining Started!")
-    print("Type 'BREAK' at any time to stop training and save the model.")
+    print("Type 'BREAK' to stop training or 'PAUSE' to pause training.")
 
     # Track best loss for learning rate adaptation
     best_loss = float('inf')
     current_lr = 0.001  # Initial learning rate
-
+    sys.stdin.flush()
     for epoch in range(epochs):
         total_loss = 0
         epoch_start_time = time.time()
         
         for batch_idx, batch in enumerate(dataloader):
-            # Check for break command
-            pause_dur = check_for_pause()
-            if pause_dur is not None:
-                print(f"\nTraining paused for {format_time(pause_dur)}")
-                total_pause_time += pause_dur
-            if check_for_break():
+            # Check for break or pause commands
+            should_break, pause_duration = check_for_interrupt()
+            if pause_duration is not None:
+                print(f"\nTraining paused for {format_time(pause_duration)}")
+                total_pause_time += pause_duration
+            if should_break:
                 print("\nBreaking from training loop...")
                 return
-            sys.stdin.flush()
+            print('clearing stdin buffer...') #debug print to show stdin buffer is being cleared
+            sys.stdin.flush()   
                 
             batch_start_time = time.time()
             inputs, targets = batch
@@ -224,11 +220,20 @@ def train(model, dataloader, optimizer, criterion, device, epochs=10):
                 print("Batch Loss:", loss.item())
                 print(f"Average Batch Loss: {total_loss / (batch_idx + 1):.4f}")
                 print(f"Batch Time: {format_time(time.time() - batch_start_time)}")
-                print(f"Average Batch Time: {format_time((time.time() - epoch_start_time) / (batch_idx + 1))}")
-                print(f"Running Epoch Time: {format_time(time.time() - epoch_start_time - total_pause_time)}")
-                print(f"Projected Epoch Time Remaining: {format_time((time.time() - epoch_start_time - total_pause_time)/(batch_idx + 1) * (len(dataloader) - batch_idx))}")
-                print(f"Running Training Time: {format_time(time.time() - training_start_time - total_pause_time)}")
-                print(f'Projected Total Time Remaining: {format_time((time.time() - training_start_time - total_pause_time)/(epoch * len(dataloader) + batch_idx + 1) * (epochs * len(dataloader) - (epoch * len(dataloader) + batch_idx)))}')
+                
+                # Calculate active training time (excluding pauses) for this epoch and total
+                active_epoch_time = time.time() - epoch_start_time - total_pause_time
+                active_total_time = time.time() - training_start_time - total_pause_time
+                
+                # Calculate rates based on active time only
+                avg_batch_time = active_epoch_time / (batch_idx + 1)
+                avg_total_batch_time = active_total_time / (epoch * len(dataloader) + batch_idx + 1)
+                
+                print(f"Average Batch Time: {format_time(avg_batch_time)}")
+                print(f"Running Epoch Time: {format_time(active_epoch_time)}")
+                print(f"Projected Epoch Time Remaining: {format_time(avg_batch_time * (len(dataloader) - batch_idx - 1))}")
+                print(f"Running Training Time: {format_time(active_total_time)}")
+                print(f'Projected Total Time Remaining: {format_time(avg_total_batch_time * (epochs * len(dataloader) - (epoch * len(dataloader) + batch_idx + 1)))}')
                 print(f"Current Learning Rate: {current_lr:.6f}")
        
 

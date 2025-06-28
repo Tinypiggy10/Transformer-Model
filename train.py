@@ -163,103 +163,126 @@ def check_for_interrupt():
             return True, 0
     return False, None
 
+def autosave(model, optimizer, model_name):
+    yr,mon,day,hr,min,sec,_,_,_ = time.localtime()
+    save_dir = os.path.join('saved_models', f'a_save_{model_name}')
+    os.makedirs(save_dir, exist_ok=True)
+    save_path = os.path.join(save_dir, f'({day}-{mon}-{yr}_{hr}-{min}-{sec}).pt')
+    save_model(model, optimizer, save_path)
+    print(f'\nAutosave completed to: {save_path}')
+
 def train(model, dataloader, optimizer, criterion, device, epochs=10):
     model.train()
     training_start_time = time.time()
+    last_autosave_time = time.time()
+    autosave_interval = 300  # Autosave every 5 minutes (300 seconds)
     total_pause_time = 0
     print("\nTraining Started!")
+    print(f"Autosaving every {format_time(autosave_interval)}")
     print("Type 'BREAK' to stop training or 'PAUSE' to pause training.")
 
     # Track best loss for learning rate adaptation
     best_loss = float('inf')
     current_lr = 0.001  # Initial learning rate
     sys.stdin.flush()
-    for epoch in range(epochs):
-        total_loss = 0
-        epoch_start_time = time.time()
-        
-        for batch_idx, batch in enumerate(dataloader):
-            # Check for break or pause commands
-            should_break, pause_duration = check_for_interrupt()
-            if pause_duration is not None:
-                print(f"\nTraining paused for {format_time(pause_duration)}")
-                total_pause_time += pause_duration
-            if should_break:
-                print("\nBreaking from training loop...")
-                return
-            print('clearing stdin buffer...') #debug print to show stdin buffer is being cleared
-            sys.stdin.flush()   
-                
-            batch_start_time = time.time()
-            inputs, targets = batch
-            if inputs.size(0) == 0 or inputs.size(1) == 0:
-                print(f"Skipping empty batch {batch_idx}")
-                continue
+    try:
+        for epoch in range(epochs):
+            total_loss = 0
+            epoch_start_time = time.time()
             
-            #print(f"Batch {batch_idx} shapes - inputs: {inputs.shape}, targets: {targets.shape}")
-            inputs, targets = inputs.to(device), targets.to(device)
+            for batch_idx, batch in enumerate(dataloader):
+                current_time = time.time()
+                if current_time - last_autosave_time >= autosave_interval:
+                    autosave(model, optimizer, 'main_model')
+                    last_autosave_time = current_time
 
-            optimizer.zero_grad()
-    
-            try:
-                # Forward pass
-                outputs = model(inputs)  # Output shape: [batch_size, seq_len, vocab_size]
-
-                # Reshape outputs and targets for loss calculation
-                outputs = outputs.view(-1, outputs.size(-1))  # Shape: [batch_size * seq_len, vocab_size]
-                targets = targets.view(-1)  # Shape: [batch_size * seq_len]
-
-                loss = criterion(outputs, targets)
-                loss.backward()
-                optimizer.step()
-                total_loss += loss.item()
-
-                #Batch Summary prints
-                print(f"\n\nCurrent Epoch: [{epoch + 1}/{epochs}]")
-                print(f"Batches Completed: [{batch_idx + 1}/{len(dataloader)}]")
-                print("Batch Loss:", loss.item())
-                print(f"Average Batch Loss: {total_loss / (batch_idx + 1):.4f}")
-                print(f"Batch Time: {format_time(time.time() - batch_start_time)}")
+                # Check for break or pause commands
+                should_break, pause_duration = check_for_interrupt()
+                if pause_duration is not None:
+                    print(f"\nTraining paused for {format_time(pause_duration)}")
+                    total_pause_time += pause_duration
+                if should_break:
+                    print("\nBreaking from training loop...")
+                    return
+                sys.stdin.flush()   
+                    
+                batch_start_time = time.time()
+                inputs, targets = batch
+                if inputs.size(0) == 0 or inputs.size(1) == 0:
+                    print(f"Skipping empty batch {batch_idx}")
+                    continue
                 
-                # Calculate active training time (excluding pauses) for this epoch and total
-                active_epoch_time = time.time() - epoch_start_time - total_pause_time
-                active_total_time = time.time() - training_start_time - total_pause_time
-                
-                # Calculate rates based on active time only
-                avg_batch_time = active_epoch_time / (batch_idx + 1)
-                avg_total_batch_time = active_total_time / (epoch * len(dataloader) + batch_idx + 1)
-                
-                print(f"Average Batch Time: {format_time(avg_batch_time)}")
-                print(f"Running Epoch Time: {format_time(active_epoch_time)}")
-                print(f"Projected Epoch Time Remaining: {format_time(avg_batch_time * (len(dataloader) - batch_idx - 1))}")
-                print(f"Running Training Time: {format_time(active_total_time)}")
-                print(f'Projected Total Time Remaining: {format_time(avg_total_batch_time * (epochs * len(dataloader) - (epoch * len(dataloader) + batch_idx + 1)))}')
-                print(f"Current Learning Rate: {current_lr:.6f}")
-       
+                #print(f"Batch {batch_idx} shapes - inputs: {inputs.shape}, targets: {targets.shape}")
+                inputs, targets = inputs.to(device), targets.to(device)
 
-            except Exception as e:
-                print(f"ERROR OCCURED: Batch {batch_idx} shapes - outputs: {outputs.shape}, targets: {targets.shape}")
-                print(f"Error in batch {batch_idx}: {e}")
-                continue
-
-        # Calculate average loss for the epoch
-        avg_loss = total_loss / len(dataloader)
+                optimizer.zero_grad()
         
-        # Update learning rate based on average epoch loss
-        current_lr = get_adaptive_lr(avg_loss)
-        for param_group in optimizer.param_groups:
-            param_group['lr'] = current_lr
+                try:
+                    # Forward pass
+                    outputs = model(inputs)  # Output shape: [batch_size, seq_len, vocab_size]
+
+                    # Reshape outputs and targets for loss calculation
+                    outputs = outputs.view(-1, outputs.size(-1))  # Shape: [batch_size * seq_len, vocab_size]
+                    targets = targets.view(-1)  # Shape: [batch_size * seq_len]
+
+                    loss = criterion(outputs, targets)
+                    loss.backward()
+                    optimizer.step()
+                    total_loss += loss.item()
+
+                    #Batch Summary prints
+                    print(f"\n\nCurrent Epoch: [{epoch + 1}/{epochs}]")
+                    print(f"Batches Completed: [{batch_idx + 1}/{len(dataloader)}]")
+                    print("Batch Loss:", loss.item())
+                    print(f"Average Batch Loss: {total_loss / (batch_idx + 1):.4f}")
+                    print(f"Batch Time: {format_time(time.time() - batch_start_time)}")
+                    
+                    # Calculate active training time (excluding pauses) for this epoch and total
+                    active_epoch_time = time.time() - epoch_start_time - total_pause_time
+                    active_total_time = time.time() - training_start_time - total_pause_time
+                    
+                    # Calculate rates based on active time only
+                    avg_batch_time = active_epoch_time / (batch_idx + 1)
+                    avg_total_batch_time = active_total_time / (epoch * len(dataloader) + batch_idx + 1)
+                    
+                    print(f"Average Batch Time: {format_time(avg_batch_time)}")
+                    print(f"Running Epoch Time: {format_time(active_epoch_time)}")
+                    print(f"Projected Epoch Time Remaining: {format_time(avg_batch_time * (len(dataloader) - batch_idx - 1))}")
+                    print(f"Running Training Time: {format_time(active_total_time)}")
+                    print(f'Projected Total Time Remaining: {format_time(avg_total_batch_time * (epochs * len(dataloader) - (epoch * len(dataloader) + batch_idx + 1)))}')
+                    print(f"Current Learning Rate: {current_lr:.6f}")
+        
+
+                except Exception as e:
+                    print(f"ERROR OCCURED: Batch {batch_idx} shapes - outputs: {outputs.shape}, targets: {targets.shape}")
+                    print(f"Error in batch {batch_idx}: {e}")
+                    continue
+
+            # Calculate average loss for the epoch
+            avg_loss = total_loss / len(dataloader)
             
-        # Epoch summary prints
-        print(f'\n\n\nEpoch [{epoch + 1}/{epochs}]')
-        print(f'Average Loss: {avg_loss:.4f}')
-        print(f'Next Learning Rate: {current_lr:.6f}')
-        print(f'Epoch Time: {format_time(time.time() - epoch_start_time - total_pause_time)}')
-        print(f'Average Batch Time: {format_time((time.time() - epoch_start_time - total_pause_time) / len(dataloader))}')
-        print(f'Average epoch time: {format_time((time.time() - training_start_time - total_pause_time) / (epoch + 1))}')
-        print(f'Running Training Time: {format_time(time.time() - training_start_time - total_pause_time)}')
-        print("Type 'BREAK' to stop training and save the model")
-        print('-' * 50)
+            # Update learning rate based on average epoch loss
+            current_lr = get_adaptive_lr(avg_loss)
+            for param_group in optimizer.param_groups:
+                param_group['lr'] = current_lr
+                
+            # Epoch summary prints
+            print(f'\n\n\nEpoch [{epoch + 1}/{epochs}]')
+            print(f'Average Loss: {avg_loss:.4f}')
+            print(f'Next Learning Rate: {current_lr:.6f}')
+            print(f'Epoch Time: {format_time(time.time() - epoch_start_time - total_pause_time)}')
+            print(f'Average Batch Time: {format_time((time.time() - epoch_start_time - total_pause_time) / len(dataloader))}')
+            print(f'Average epoch time: {format_time((time.time() - training_start_time - total_pause_time) / (epoch + 1))}')
+            print(f'Running Training Time: {format_time(time.time() - training_start_time - total_pause_time)}')
+            print("Type 'BREAK' to stop training and save the model")
+            print('-' * 50)
+    #catch exceptions
+    except Exception as e:
+        print("Error during training:",e)
+        print("Initiating emergency exit...")
+        emergency_exit(None,None,model,optimizer,manual=True)
+
+
 
 
 def sample_token(logits, k=5, temp=1.0):
@@ -292,16 +315,22 @@ def load_model(model, optimizer, path):
     return model, optimizer
 
 
-def main():
-    #signal handler runs emergency save on interrupt
-    def signal_handler(sig, frame):
-        print('\nReceived interrupt signal. Saving model before exit...')
-        save_path = os.path.join('saved_models', 'emergency_save.pt')
+def emergency_exit(sig, frame, model, optimiser, manual=False):
+    try:
+        if manual == False:
+            print(f'\nReceived signal {sig}. Saving model before exit...')
+        yr,mon,day,hr,min,sec,_,_,_ = time.localtime()
+        datetime = str(f"{day}-{mon}-{yr}_{hr}-{min}-{sec}")
+        save_path = os.path.join('saved_models','e_saves', 'e_save'+datetime+'.pt')
         os.makedirs('saved_models', exist_ok=True)
         save_model(model, optimiser, save_path)
         print(f'Emergency save completed to: {save_path}')
         sys.exit(0)
+    except Exception as e:
+        print("Error during emergency save:", e)
 
+
+def main():
     # Model loading/creation logic
     load_choice = input("Would you like to load an existing model? (y/n): ").lower()
     model = None
@@ -383,7 +412,11 @@ def main():
     except ValueError:
         print("Invalid input, using default 10 epochs...")
         epochs = 10  
-    signal.signal(signal.SIGINT, signal_handler)
+    # Register signal handlers with bound arguments
+    signal.signal(signal.SIGINT, lambda sig, frame: emergency_exit(sig, frame, model, optimiser))
+    signal.signal(signal.SIGTERM, lambda sig, frame: emergency_exit(sig, frame, model, optimiser))
+    signal.signal(signal.SIGABRT, lambda sig, frame: emergency_exit(sig, frame, model, optimiser))
+    signal.signal(signal.SIGQUIT, lambda sig, frame: emergency_exit(sig, frame, model, optimiser))
     print("Starting training...")
     train(model, dataloader, optimiser, criterion, device, epochs)
 

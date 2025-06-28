@@ -167,11 +167,13 @@ def autosave(model, optimizer, model_name):
     yr,mon,day,hr,min,sec,_,_,_ = time.localtime()
     save_dir = os.path.join('saved_models', f'a_save_{model_name}')
     os.makedirs(save_dir, exist_ok=True)
+    if os.path.exists(save_path):
+        os.remove(save_path)
     save_path = os.path.join(save_dir, f'({day}-{mon}-{yr}_{hr}-{min}-{sec}).pt')
     save_model(model, optimizer, save_path)
     print(f'\nAutosave completed to: {save_path}')
 
-def train(model, dataloader, optimizer, criterion, device, epochs=10):
+def train(model, dataloader, optimizer, criterion, device, epochs=10, model_name='new_model'):
     model.train()
     training_start_time = time.time()
     last_autosave_time = time.time()
@@ -193,7 +195,7 @@ def train(model, dataloader, optimizer, criterion, device, epochs=10):
             for batch_idx, batch in enumerate(dataloader):
                 current_time = time.time()
                 if current_time - last_autosave_time >= autosave_interval:
-                    autosave(model, optimizer, 'main_model')
+                    autosave(model, optimizer, model_name)
                     last_autosave_time = current_time
 
                 # Check for break or pause commands
@@ -340,6 +342,7 @@ def main():
         print("Generating a new model with default parameters...")
         model = Transformer(vocab_size, d_model, max_len, num_heads, num_layers)
         print("New model created!")
+        model_name = 'new_model'
     else:   
         while True:
             model_name = input("Enter the model name (Default 'main_model', GEN_NEW for new): ")
@@ -348,6 +351,7 @@ def main():
             if model_name == "GEN_NEW":
                 print("Generating a new model with default parameters...")
                 model = Transformer(vocab_size, d_model, max_len, num_heads, num_layers)
+                model_name = 'new_model'
                 print("New model created!")
                 break
             try:
@@ -418,7 +422,7 @@ def main():
     signal.signal(signal.SIGABRT, lambda sig, frame: emergency_exit(sig, frame, model, optimiser))
     signal.signal(signal.SIGQUIT, lambda sig, frame: emergency_exit(sig, frame, model, optimiser))
     print("Starting training...")
-    train(model, dataloader, optimiser, criterion, device, epochs)
+    train(model, dataloader, optimiser, criterion, device, epochs, model_name=model_name)
 
     # Save model
     print("\n\nTraining complete! Would you like to save the model? (y/n): ")

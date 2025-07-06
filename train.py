@@ -3,6 +3,7 @@ import os
 import csv
 import torch.nn as nn
 import torch.optim as optim
+from torch.utils.data import DataLoader
 import math
 import numpy as np
 import tokenizers
@@ -12,14 +13,16 @@ import time
 import sys
 import select
 import signal
+import shutil
 
 #parameters
 vocab_size = 50257
-d_model = 1024
+d_model = 256  # Reduced for faster training
 max_len = 2048
-num_heads = 16
-num_layers = 12
+num_heads = 8
+num_layers = 8
 
+'''
 class CustomDataLoader:
     def __init__(self, data: list, batch_size: int = 32, max_len: int = 2048):
         if not data:
@@ -62,6 +65,32 @@ class CustomDataLoader:
 
     def __len__(self):
         return self.num_batches
+'''
+    
+
+class TextDataset:
+    def __init__(self, data, tokenizer, max_len=2048):
+        self.data = [text for text in data if text and len(text.strip()) > 0]
+        self.tokenizer = tokenizer
+        self.max_len = max_len
+        self.eos_token_id = tokenizer.token_to_id("</s>")
+
+    def __len__(self):
+        return len(self.data)
+
+    def __getitem__(self, idx):
+        text = self.data[idx]
+        try:
+            encoded = self.tokenizer.encode(text)
+            if len(encoded.ids) == 0:
+                raise ValueError("Empty encoding")
+            input_ids = encoded.ids[:self.max_len]
+            target_ids = encoded.ids[1:self.max_len+1] + [self.eos_token_id]
+            target_ids = target_ids[:self.max_len]
+            return input_ids, target_ids
+        except Exception as e:
+            # Return a dummy sequence if error
+            return [0]*self.max_len, [0]*self.max_len
     
 
 def load_tokenizer(path):
@@ -72,8 +101,7 @@ def load_tokenizer(path):
     else:
         print("Tokenizer loaded successfully!")
         return tokenizers.Tokenizer.from_file(path)
-        
-
+    
 
 def datasetget():
     corpus = []
@@ -115,6 +143,19 @@ def datasetget():
                             print("IndexError: Row " + str(counter) + "does not have enough columns.")
                             continue
     return corpus
+
+
+def collate_fn(batch):
+    # Filter out any dummy sequences
+    batch = [item for item in batch if item[0] and len(item[0]) > 0]
+    if not batch:
+        return torch.empty(0), torch.empty(0)
+    max_len = min(max(len(item[0]) for item in batch), 2048)
+    padded_inputs = [item[0][:max_len] + [0]*(max_len - len(item[0])) for item in batch]
+    padded_targets = [item[1][:max_len] + [0]*(max_len - len(item[1])) for item in batch]
+    inputs = torch.tensor(padded_inputs, dtype=torch.long)
+    targets = torch.tensor(padded_targets, dtype=torch.long)
+    return inputs, targets
 
 
 def format_time(seconds):
@@ -166,9 +207,9 @@ def check_for_interrupt():
 def autosave(model, optimizer, model_name):
     yr,mon,day,hr,min,sec,_,_,_ = time.localtime()
     save_dir = os.path.join('saved_models', f'a_save_{model_name}')
+    if os.path.exists(save_dir):
+        shutil.rmtree(save_dir)
     os.makedirs(save_dir, exist_ok=True)
-    if os.path.exists(save_path):
-        os.remove(save_path)
     save_path = os.path.join(save_dir, f'({day}-{mon}-{yr}_{hr}-{min}-{sec}).pt')
     save_model(model, optimizer, save_path)
     print(f'\nAutosave completed to: {save_path}')
@@ -380,27 +421,10 @@ def main():
         gen_vocab.main()
         tokenizer = load_tokenizer('bpe_tokenizer.json')
 
-    print("Tokenizing data...")
-    tokenized_data = []
-    for text in data:
-        if not text or len(text.strip()) == 0:
-            continue
-        try:
-            encoded = tokenizer.encode(text)
-            if len(encoded.ids) > 0:
-                tokenized_data.append((encoded.ids, encoded.ids[1:] + [tokenizer.token_to_id("</s>")]))
-        except Exception as e:
-            print(f"Error tokenizing text: {e}")
-            continue
+    print("Preparing dataset...")
+    dataset = TextDataset(data, tokenizer, max_len=2048)
     
-    if not tokenized_data:
-        raise ValueError("No valid tokenized sequences generated")
-    
-    print("Data tokenization complete! Number of samples:", len(tokenized_data))
-    
-    print("Batching Data...")
-    # Set a reasonable max_len based on your data
-    dataloader = CustomDataLoader(tokenized_data, batch_size=32, max_len=2048)
+    dataloader = DataLoader(dataset, batch_size=32, shuffle=True, collate_fn=collate_fn)
     print(f"Data batching complete! Number of batches: {len(dataloader)}, Samples Per Batch: {dataloader.batch_size}")
     print("Intiating optimizer and loss function...")
     optimiser = optim.Adam(model.parameters(), lr=0.001)

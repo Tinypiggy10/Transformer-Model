@@ -59,7 +59,7 @@ def main():
         model_name = 'main_model'
     if not model_name.endswith('.pt'):
         model_name += '.pt'
-    model = Transformer(vocab_size=50257, d_model=1024, max_len=2048, num_heads=16, num_layers=12)
+    model = Transformer(vocab_size=50257, d_model=256, max_len=2048, num_heads=8, num_layers=8)
     model = load_model(model, f'saved_models/{model_name}')
     tokenizer_name = input("Enter name of the tokenizer file (default 'bpe_tokenizer'): ")
     if not tokenizer_name:

@@ -13,7 +13,21 @@ class BPE:
         vocab_size=50257,
         min_frequency=1,
         special_tokens=["<unk>", "<pad>", "<s>", "</s>", "<mask>", "<user>", "<bot>"]
+        )
+'''
+        #new special tokens after test trial
+        special_tokens=["<unk>", "<pad>", "<s>", "</s>", "<mask>", #general tokens
+        "<memory>", "</memory>", #memory tokens
+        "<speaker1>", "<speaker2>", #speaker tokens
+        "<neutral>", "<happy>", "<sad>", "<angry>", "<afraid>", "<confused>", "<surprised>", "<disgusted>", #emotion tokens
+        "<hopeful>", "<guilty>", "<ashamed>", "<proud>", "<grateful>", "<frustrated>", "<jealous>",
+        "<anxious>", "<excited>", "<lonely>", "<hurt>", "<embarrassed>", "<calm>", "<sympathetic>", "<comforting>",
+        "<empathetic>", "<encouraging>", "<loving>", "<bored>", "<overwhelmed>", "<dismissive>", "<playful>",
+        "<sarcastic>", "<curious>", "<confident>", "<optimistic>", "<pessimistic>", "<indifferent>", "<nostalgic>",
+        ]
+
     )
+'''
 def main():
     corpus = []
     datasets_path = 'Experimental Files/datasets'

@@ -5,19 +5,13 @@ import random
 #from tokenizers import Tokenizer, models, trainers, pre_tokenizers, processors
 
 class BPE:
-    def __init__(self, vocab_size=50257, min_frequency=2):
+    def __init__(self, vocab_size=50257, min_frequency=5):
         self.vocab_size = vocab_size
         self.min_frequency = min_frequency
         self.tokenizer = tokenizers.Tokenizer(tokenizers.models.BPE())
-        self.trainer = tokenizers.trainers.BpeTrainer(
-        vocab_size=50257,
-        min_frequency=1,
-        special_tokens=["<unk>", "<pad>", "<s>", "</s>", "<mask>", "<user>", "<bot>"]
-        )
-'''
-        #new special tokens after test trial
-        special_tokens=["<unk>", "<pad>", "<s>", "</s>", "<mask>", #general tokens
+        self.special_tokens=["<unk>", "<pad>", "<s>", "</s>", "<mask>", #general tokens
         "<memory>", "</memory>", #memory tokens
+        '|<summarize>|', '|</summarize>|', #summary tokens
         "<speaker1>", "<speaker2>", #speaker tokens
         "<neutral>", "<happy>", "<sad>", "<angry>", "<afraid>", "<confused>", "<surprised>", "<disgusted>", #emotion tokens
         "<hopeful>", "<guilty>", "<ashamed>", "<proud>", "<grateful>", "<frustrated>", "<jealous>",
@@ -25,12 +19,17 @@ class BPE:
         "<empathetic>", "<encouraging>", "<loving>", "<bored>", "<overwhelmed>", "<dismissive>", "<playful>",
         "<sarcastic>", "<curious>", "<confident>", "<optimistic>", "<pessimistic>", "<indifferent>", "<nostalgic>",
         ]
+        self.trainer = tokenizers.trainers.BpeTrainer(
+            vocab_size=self.vocab_size,
+            min_frequency=self.min_frequency,
+            special_tokens=self.special_tokens
+        )
+        
+        
 
-    )
-'''
 def main():
     corpus = []
-    datasets_path = 'Experimental Files/datasets'
+    datasets_path = 'datasets'
     for file in os.listdir(os.path.join(datasets_path)):
         if file.endswith('.csv'):
             csvfile = os.path.join(datasets_path, file)
@@ -65,9 +64,12 @@ def main():
     for item in BPE_tokenizer.tokenizer.get_vocab().items():
         if random.randint(0,1000) == 333:
             print(item)
+    for special_token in BPE_tokenizer.special_tokens:
+        encoded = BPE_tokenizer.tokenizer.encode(special_token)
+        print(f"{special_token}: {encoded.tokens}")
     # Save the tokenizer to a file
     filename = input("Enter Save File Name (without extension): ")
-    save_path = f'Experimental Files/tokenizers/{filename}.json'
+    save_path = f'tokenizers/{filename}.json'
     save_dir = os.path.dirname(save_path)
     if not os.path.exists(save_dir):
         os.makedirs(save_dir)  # Create the directory if it doesn't exist

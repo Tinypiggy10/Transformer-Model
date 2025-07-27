@@ -17,56 +17,11 @@ import shutil
 
 #parameters
 vocab_size = 50257
-d_model = 256  # Reduced for faster training
+d_model = 256  #Reduced for faster training
 max_len = 2048
 num_heads = 8
 num_layers = 8
 
-'''
-class CustomDataLoader:
-    def __init__(self, data: list, batch_size: int = 32, max_len: int = 2048):
-        if not data:
-            raise ValueError("Empty dataset provided")
-        self.data = [item for item in data if item[0] and len(item[0]) > 0]
-        if not self.data:
-            raise ValueError("No valid sequences in dataset after filtering")
-        self.batch_size = batch_size
-        self.max_len = max_len
-        self.num_batches = math.ceil(len(data) / batch_size)
-
-    def pad_sequence(self, sequence, max_len):
-        if len(sequence) > max_len:
-            return sequence[:max_len]
-        return sequence + [0] * (max_len - len(sequence))
-
-    def __iter__(self):
-        for i in range(self.num_batches):
-            try:
-                batch = self.data[i * self.batch_size:(i + 1) * self.batch_size]
-                
-                # Find max length in this batch (but not exceeding max_len)
-                max_len = min(max(len(item[0]) for item in batch), self.max_len)
-                
-                # Pad sequences in this batch
-                padded_inputs = [self.pad_sequence(item[0], max_len) for item in batch]
-                padded_targets = [self.pad_sequence(item[1], max_len) for item in batch]
-                
-                inputs = torch.tensor(padded_inputs, dtype=torch.long)
-                targets = torch.tensor(padded_targets, dtype=torch.long)
-                
-                if inputs.size(0) == 0:
-                    print(f"Skipping empty batch at index {i}")
-                    continue
-                    
-                yield inputs, targets
-            except Exception as e:
-                print(f"Error processing batch {i}: {e}")
-                continue
-
-    def __len__(self):
-        return self.num_batches
-'''
-    
 
 class TextDataset:
     def __init__(self, data, tokenizer, max_len=2048):
@@ -89,12 +44,13 @@ class TextDataset:
             target_ids = target_ids[:self.max_len]
             return input_ids, target_ids
         except Exception as e:
-            # Return a dummy sequence if error
+            #Return a dummy sequence if error
+            print("Error encoding text at index", idx, ":", e)
             return [0]*self.max_len, [0]*self.max_len
     
 
 def load_tokenizer(path):
-    path = os.path.join('tokenizers', path)  # Ensure the path is correct
+    path = os.path.join('tokenizers', path)  #Join given path to directory
     print(f"Loading tokenizer from {path}...")
     if not os.path.exists(path):
         raise FileNotFoundError(f"Tokenizer file not found at {path}")
@@ -107,10 +63,10 @@ def datasetget():
     corpus = []
     datasets_path = 'datasets'
     
-    # Create necessary directories if they don't exist
+    #Create directory if it don't exist
     os.makedirs(datasets_path, exist_ok=True)
     
-    # Check if directory contains any CSV files
+    #Check if directory contains any CSV files
     if not any(file.endswith('.csv') for file in os.listdir(datasets_path)):
         raise FileNotFoundError("No CSV files found in datasets directory")
         
@@ -118,15 +74,15 @@ def datasetget():
         if file.endswith('.csv'):
             csvfile = os.path.join(datasets_path, file)
             with open(csvfile, 'r') as csvfile:
-                reader = csv.reader(csvfile)
-                rows = list(reader)  # Store all rows in a list
-                lines = len(rows)  # Count the number of rows
+                reader = csv.reader(csvfile) #Divide CSV file into rows
+                rows = list(reader)  #Store all rows in a list
+                lines = len(rows)  #Count the number of rows
                 print(str(lines) + " rows in " + str(file))
                 limit_percentage = input("Portion of dataset to use (<= 1.0): ")
                 try:
-                    limit = int(lines * float(limit_percentage))  # Calculate the limit based on the percentage
+                    limit = int(lines * float(limit_percentage))  #Convert percentage to value
                 except ValueError:
-                    print("Invalid input for limit percentage. Skipping Dataset...")
+                    print("Invalid input for limit percentage. Skipping Dataset...") #Skip if invalid input
                     limit = 0
                 if limit > 0:
                     cols = input("Useful Rows for " + file + " (1,2,5...): ")
@@ -413,7 +369,7 @@ def main():
         print("Initializing new optimizer...")
         optimiser = optim.Adam(model.parameters(), lr=0.001)
 
-    data = datasetget()
+    data = datasetget() #must modify for long term memory training
     try:
         tokenizer = load_tokenizer('bpe_tokenizer.json')
     except FileNotFoundError:
@@ -424,16 +380,21 @@ def main():
     print("Preparing dataset...")
     dataset = TextDataset(data, tokenizer, max_len=2048)
     
-    dataloader = DataLoader(dataset, batch_size=32, shuffle=True, collate_fn=collate_fn)
-    print(f"Data batching complete! Number of batches: {len(dataloader)}, Samples Per Batch: {dataloader.batch_size}")
-    print("Intiating optimizer and loss function...")
+    try:
+        dataloader = DataLoader(dataset, batch_size=32, shuffle=True, collate_fn=collate_fn)
+        print(f"Data batching complete! Number of batches: {len(dataloader)}, Samples Per Batch: {dataloader.batch_size}")
+        print("Intiating optimizer and loss function...")
+    except Exception as e:
+        print("Error creating data loader:", e)
+        sys.exit(1)
+
     optimiser = optim.Adam(model.parameters(), lr=0.001)
     criterion = nn.CrossEntropyLoss()
     print("Optimizer and loss function initialized!")
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     print(f"Using device: {device}")
     model.to(device)
-    #ask how maby epochs to train
+    #ask how many epochs to train
     epochs = input("How many epochs to train? (default 10): ")
     try:
         epochs = int(epochs)

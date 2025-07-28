@@ -48,19 +48,20 @@ def new_chat(WIN):
             file.write(json.dumps(log) + '\n')
         display_chat(WIN, fileid)  # Display the new chat window
         
-    
-
 
 def rename_log(WIN, log_id):
     log_id = log_id+'.jsonl' if not log_id.endswith('.json') else log_id
+    print(f"Renaming log: {log_id}")
     log_path = os.path.join('chat_logs', log_id)
     with open(log_path, 'r') as file:
-        log = json.loads(file.readline())
-        new_name = simpledialog.askstring("Rename Log", "Enter new log name:", initialvalue=log['name'])
+        lines = file.readlines()
+        header = json.loads(lines[0])
+        new_name = simpledialog.askstring("Rename Log", "Enter new log name:", initialvalue=header['name'])
         if new_name:
-            log['name'] = new_name
+            header['name'] = new_name
+            lines[0] = json.dumps(header) + "\n"
             with open(log_path, 'w') as file:
-                file.writelines(json.dumps(log))
+                file.writelines(lines)
             log_menu(WIN)
 
 
@@ -91,17 +92,38 @@ def log_menu(WIN):
                 log_name = log['name']
                 log_created = log['created']
                 log_last_accessed = log['last_accessed']
-                chat_log_list.append([log_name, log_created, log_last_accessed])
-    log_canvas = tk.Canvas(WIN, width=400, height=50, bg="#212121", highlightthickness=0)
-    log_canvas.pack(fill=tk.X, padx=10, pady=10)
+                chat_log_list.append([file_name, log_name, log_created, log_last_accessed])
+
+    header_canvas = WIN.winfo_children()[0]  #Get the header canvas from window
+    back_button = tk.Label(header_canvas, text="↻", bg="#3F3F3F", fg="#AFAFAF", font=("Roboto", 12), padx=10, pady=5)
+    back_button.bind("<Button-1>", lambda e: log_menu(WIN))  # Bind the click event to log_menu
+    back_button.pack(side=tk.RIGHT, padx=10, pady=10)
+
+    log_frame = tk.Frame(WIN, bg="#212121", highlightthickness=0)
+    log_canvas = tk.Canvas(log_frame, width=700,height=900, bg="#212121", highlightthickness=0)
+    log_sub_frame = tk.Frame(log_canvas, bg="#212121", highlightthickness=0)
+    log_window = log_canvas.create_window((0, 0), window=log_sub_frame, anchor="nw")
+    log_scrollbar = tk.Scrollbar(log_frame, orient=tk.VERTICAL, command=log_canvas.yview, borderwidth=2, bg="#FF3030")
+    log_canvas.configure(yscrollcommand=log_scrollbar.set)
+
+    def on_frame_configure(event):
+        log_canvas.configure(scrollregion=log_canvas.bbox("all"))
+    def on_canvas_configure(event):
+        log_canvas.itemconfig(log_window, width=event.width)
+    log_sub_frame.bind("<Configure>", on_frame_configure)
+    log_canvas.bind("<Configure>", on_canvas_configure)
+
+    log_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+    log_canvas.pack(fill=tk.BOTH, padx=10, pady=10)
+    log_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
     for log in chat_log_list:
-        log_name, log_created, log_last_accessed = log
-        log_button = tk.Frame(log_canvas, bg="#303030", highlightthickness=2)
+        file_name, log_name, log_created, log_last_accessed = log
+        log_button = tk.Frame(log_sub_frame, bg="#303030", highlightthickness=2)
 
         log_text = tk.Frame(log_button, bg="#303030")
         log_button_label = tk.Label(log_text, text=f"{log_name}", bg="#303030", fg="#FFFFFF", font=("Roboto", 16), justify=tk.LEFT, wraplength=300)
         log_button_metadata = tk.Label(log_text, text=f"Created: {conv_time(log_created)} - Last accessed: {conv_time(log_last_accessed)}", bg="#303030", fg="#FFFFFF", font=("Roboto", 8), justify=tk.LEFT, wraplength=300)
-        log_text.bind("<Button-1>", lambda e, name=log_name: display_chat(WIN, name))
+        log_text.bind("<Button-1>", lambda e, name=file_name: display_chat(WIN, name))
         for widget in log_text.winfo_children():
             widget.bind("<Button-1>", lambda e, name=file_name: display_chat(WIN, name))
 
@@ -116,32 +138,54 @@ def log_menu(WIN):
         log_button_metadata.pack(pady=5, padx=10, anchor=tk.W)
         log_text.pack(pady=5, fill=tk.X, padx=10, anchor=tk.W)
         log_button.pack(pady=5, fill=tk.X, padx=10)
-    
-    new_log_button = tk.Frame(log_canvas, bg="#303030", highlightthickness=2)
+
+    new_log_button = tk.Frame(log_sub_frame, bg="#303030", highlightthickness=2)
     new_log_button_label = tk.Label(new_log_button, text="+ Start a New Chat", bg="#303030", fg="#FFFFFF", font=("Roboto", 16), justify=tk.LEFT, wraplength=300)
     new_log_button_label.pack(pady=5, fill=tk.X, padx=10)
     new_log_button_label.bind("<Button-1>", lambda e: new_chat(WIN))
     new_log_button.pack(pady=5, fill=tk.X, padx=10)
 
-def display_chat(WIN, log_name):
-    clear_window(WIN)
+
+def clean_line(input_text):
+    for word in input_text.split():
+        if word.startswith("<"):
+            if word.endswith(">"):
+                pass
+
+
+def load_chat_log(WIN, log_name):
     try:
+        lines = []
         log_path = os.path.join('chat_logs', f'{log_name}.jsonl')
         with open(log_path, 'r') as file:
             chat_data = [json.loads(line) for line in file.readlines()]
+            for line in chat_data:
+                user_speaker = False
+                timestamp = line['timestamp']
+                if line['speaker'] == 'speaker1':
+                    user_speaker = True
+                    text = clean_line(line['text'])
+                lines.append((text, timestamp, user_speaker))
+
     except FileNotFoundError:
         print(f"Log file {log_name} does not exist.")
         #give user a message and return to log menu
         log_menu(WIN)
+
+
+def display_chat(WIN, log_name):
+    clear_window(WIN)
     chat_canvas = tk.Canvas(WIN, width=400, height=400, bg="#212121", highlightthickness=0)
     chat_canvas.pack(fill=tk.BOTH, expand=True, padx=10, pady=0)
     input_canvas = tk.Canvas(WIN, width=400, height=50, bg="#212121", highlightthickness=2)
     input_canvas.pack(fill=tk.X, padx=10, pady=30)
     header_canvas = WIN.winfo_children()[0]  #Get the header canvas from window
-
     back_button = tk.Label(header_canvas, text="X", bg="#3F3F3F", fg="#AFAFAF", font=("Roboto", 12), padx=10, pady=5)
     back_button.bind("<Button-1>", lambda e: log_menu(WIN))  # Bind the click event to log_menu
     back_button.pack(side=tk.RIGHT, padx=10, pady=10)
+    load_chat_log(WIN, log_name)
+
+
 
 def main():
     WIN = create_window()

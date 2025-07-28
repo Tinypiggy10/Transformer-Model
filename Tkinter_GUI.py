@@ -4,6 +4,8 @@ import os
 import json
 import uuid
 import time
+import re
+import platform
 from datetime import datetime
 
 def conv_time(timestamp):
@@ -21,6 +23,7 @@ def create_window():
 
 
 def clear_window(WIN):
+    print("Clearing window")
     for widget in WIN.winfo_children():
         widget.destroy()  # Remove all widgets from the window
     header_canvas = tk.Canvas(WIN, width=400, height=60, bg="#212121", highlightthickness=0)
@@ -110,8 +113,14 @@ def log_menu(WIN):
         log_canvas.configure(scrollregion=log_canvas.bbox("all"))
     def on_canvas_configure(event):
         log_canvas.itemconfig(log_window, width=event.width)
+    def _on_mousewheel(event):
+        log_canvas.yview_scroll(int(-1*(event.delta/120)), "units")
+    def _on_mousewheel_mac(event):
+        log_canvas.yview_scroll(int(-1 * event.delta), "units")
+    
     log_sub_frame.bind("<Configure>", on_frame_configure)
     log_canvas.bind("<Configure>", on_canvas_configure)
+    bind_mousewheel(log_canvas, _on_mousewheel, _on_mousewheel_mac)
 
     log_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
     log_canvas.pack(fill=tk.BOTH, padx=10, pady=10)
@@ -147,10 +156,34 @@ def log_menu(WIN):
 
 
 def clean_line(input_text):
-    for word in input_text.split():
-        if word.startswith("<"):
-            if word.endswith(">"):
-                pass
+    #open the tokeniser file and load the special tokens
+    with open('tokenizers/bpe_tokenizer.json', 'r') as file:
+        tokenizer = json.load(file)
+        added_tokens = {token['content'] for token in tokenizer.get('added_tokens', [])}
+        escaped_tokens = [re.escape(token) for token in added_tokens]
+        pattern = "|".join(escaped_tokens)
+        cleaned_text = re.sub(pattern, '', input_text) 
+    return cleaned_text.strip()
+
+
+def loading_screen(WIN):
+    print("loading screen called")
+    clear_window(WIN)
+    loading_frame = tk.Frame(WIN, bg="#212121", highlightthickness=0)
+    loading_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
+    loading_label = tk.Label(loading_frame, text="Loading...", bg="#212121", fg="#FFFFFF", font=("Roboto", 24))
+    loading_label.pack(pady=20)
+    WIN.update_idletasks()
+
+
+def bind_mousewheel(window, _on_mousewheel, _on_mousewheel_mac):
+    system = platform.system()
+    if system == "Windows":
+        window.bind_all("<MouseWheel>", _on_mousewheel)
+    elif system == "Darwin":  # macOS
+        window.bind_all("<Button-4>", _on_mousewheel_mac)
+        window.bind_all("<Button-5>", _on_mousewheel_mac)
+        window.bind_all("<MouseWheel>", _on_mousewheel_mac)
 
 
 def load_chat_log(WIN, log_name):
@@ -160,12 +193,15 @@ def load_chat_log(WIN, log_name):
         with open(log_path, 'r') as file:
             chat_data = [json.loads(line) for line in file.readlines()]
             for line in chat_data:
-                user_speaker = False
-                timestamp = line['timestamp']
-                if line['speaker'] == 'speaker1':
-                    user_speaker = True
+                if line['speaker'].startswith('speaker'):
+                    timestamp = line['timestamp']
+                    if line['speaker'] == 'speaker1':
+                        user_speaker = True
+                    else:
+                        user_speaker = False
                     text = clean_line(line['text'])
-                lines.append((text, timestamp, user_speaker))
+                    lines.append((text, timestamp, user_speaker))
+        return lines
 
     except FileNotFoundError:
         print(f"Log file {log_name} does not exist.")
@@ -174,19 +210,48 @@ def load_chat_log(WIN, log_name):
 
 
 def display_chat(WIN, log_name):
+    loading_screen(WIN)
+    lines = load_chat_log(WIN, log_name)
     clear_window(WIN)
-    chat_canvas = tk.Canvas(WIN, width=400, height=400, bg="#212121", highlightthickness=0)
-    chat_canvas.pack(fill=tk.BOTH, expand=True, padx=10, pady=0)
-    input_canvas = tk.Canvas(WIN, width=400, height=50, bg="#212121", highlightthickness=2)
-    input_canvas.pack(fill=tk.X, padx=10, pady=30)
+    chat_frame = tk.Frame(WIN, bg="#212121", highlightthickness=1, height=50)
+    chat_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
+    chat_frame.pack_propagate(False)
+    chat_canvas = tk.Canvas(chat_frame, width=400, height=400, bg="#212121", highlightthickness=0)
+    chat_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=10, pady=0)
+    chat_sub_frame = tk.Frame(chat_canvas, bg="#212121", highlightthickness=0)
+    chat_window = chat_canvas.create_window((0, 0), window=chat_sub_frame, anchor="nw")
+    chat_scrollbar = tk.Scrollbar(chat_frame, orient=tk.VERTICAL, command=chat_canvas.yview, borderwidth=2, bg="#FF3030")
+    chat_canvas.configure(yscrollcommand=chat_scrollbar.set)
+
+    def on_frame_configure(event):
+        chat_canvas.configure(scrollregion=chat_canvas.bbox("all"))
+        print("Scrollregion:", chat_canvas.bbox("all"))
+    def on_canvas_configure(event):
+        chat_canvas.itemconfig(chat_window, width=event.width)
+    def _on_mousewheel(event):
+        chat_canvas.yview_scroll(int(-1*(event.delta/120)), "units")
+    def _on_mousewheel_mac(event):
+        chat_canvas.yview_scroll(int(-1 * event.delta), "units")
+
+    chat_sub_frame.bind("<Configure>", on_frame_configure)
+    chat_canvas.bind("<Configure>", on_canvas_configure)
+    bind_mousewheel(chat_canvas, _on_mousewheel, _on_mousewheel_mac)
+
+    chat_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+
+    input_canvas = tk.Canvas(WIN, width=400, height=75, bg="#212121", highlightthickness=2)
+    input_canvas.pack(fill=tk.X, padx=10, pady=20)
+
     header_canvas = WIN.winfo_children()[0]  #Get the header canvas from window
     back_button = tk.Label(header_canvas, text="X", bg="#3F3F3F", fg="#AFAFAF", font=("Roboto", 12), padx=10, pady=5)
     back_button.bind("<Button-1>", lambda e: log_menu(WIN))  # Bind the click event to log_menu
     back_button.pack(side=tk.RIGHT, padx=10, pady=10)
-    load_chat_log(WIN, log_name)
+    for item in lines:
+        text, timestamp, user_speaker = item
+        textbox = tk.Label(chat_sub_frame, text=text, bg="#303030", fg="#FFFFFF", font=("Roboto", 14), justify=tk.LEFT, wraplength=350, padx=10, pady=5)
+        textbox.pack(anchor=tk.E if user_speaker else tk.W, padx=10, pady=10)
 
-
-
+        
 def main():
     WIN = create_window()
     log_menu(WIN)

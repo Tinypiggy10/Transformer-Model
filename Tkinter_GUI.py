@@ -106,7 +106,7 @@ def log_menu(WIN):
     log_canvas = tk.Canvas(log_frame, width=700,height=900, bg="#212121", highlightthickness=0)
     log_sub_frame = tk.Frame(log_canvas, bg="#212121", highlightthickness=0)
     log_window = log_canvas.create_window((0, 0), window=log_sub_frame, anchor="nw")
-    log_scrollbar = tk.Scrollbar(log_frame, orient=tk.VERTICAL, command=log_canvas.yview, borderwidth=2, bg="#FF3030")
+    log_scrollbar = tk.Scrollbar(log_frame, orient=tk.VERTICAL, command=log_canvas.yview, borderwidth=2, bg="#303030")
     log_canvas.configure(yscrollcommand=log_scrollbar.set)
 
     def on_frame_configure(event):
@@ -209,10 +209,26 @@ def load_chat_log(WIN, log_name):
         log_menu(WIN)
 
 
+def call_model():
+    pass
+
+
+def send_message(WIN, textbox, log_name):
+    user_ipt_text = textbox.get("1.0", tk.END).strip()
+    if user_ipt_text:
+        timestamp = time.time()
+        with open(os.path.join('chat_logs', f'{log_name}.jsonl'), 'a') as file:
+            json.dump({"speaker": "speaker1", "text": user_ipt_text, "timestamp": timestamp}, file)
+            file.write("\n")
+        textbox.delete("1.0", tk.END)  # Clear the textbox after sending
+        display_chat(WIN, log_name)  # Refresh the chat display to show the new
+        call_model()
+
+
 def display_chat(WIN, log_name):
     loading_screen(WIN)
     lines = load_chat_log(WIN, log_name)
-    clear_window(WIN)
+    clear_window(WIN) 
     chat_frame = tk.Frame(WIN, bg="#212121", highlightthickness=1, height=50)
     chat_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
     chat_frame.pack_propagate(False)
@@ -220,7 +236,7 @@ def display_chat(WIN, log_name):
     chat_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=10, pady=0)
     chat_sub_frame = tk.Frame(chat_canvas, bg="#212121", highlightthickness=0)
     chat_window = chat_canvas.create_window((0, 0), window=chat_sub_frame, anchor="nw")
-    chat_scrollbar = tk.Scrollbar(chat_frame, orient=tk.VERTICAL, command=chat_canvas.yview, borderwidth=2, bg="#FF3030")
+    chat_scrollbar = tk.Scrollbar(chat_frame, orient=tk.VERTICAL, command=chat_canvas.yview, borderwidth=2, bg="#303030")
     chat_canvas.configure(yscrollcommand=chat_scrollbar.set)
 
     def on_frame_configure(event):
@@ -235,12 +251,46 @@ def display_chat(WIN, log_name):
 
     chat_sub_frame.bind("<Configure>", on_frame_configure)
     chat_canvas.bind("<Configure>", on_canvas_configure)
-    bind_mousewheel(chat_canvas, _on_mousewheel, _on_mousewheel_mac)
+
+    # Mousewheel binding only when hovered
+    def bind_chat_mousewheel(event):
+        system = platform.system()
+        if system == "Windows":
+            chat_canvas.bind_all("<MouseWheel>", _on_mousewheel)
+        elif system == "Darwin":
+            chat_canvas.bind_all("<Button-4>", _on_mousewheel_mac)
+            chat_canvas.bind_all("<Button-5>", _on_mousewheel_mac)
+            chat_canvas.bind_all("<MouseWheel>", _on_mousewheel_mac)
+    def unbind_chat_mousewheel(event):
+        system = platform.system()
+        if system == "Windows":
+            chat_canvas.unbind_all("<MouseWheel>")
+        elif system == "Darwin":
+            chat_canvas.unbind_all("<Button-4>")
+            chat_canvas.unbind_all("<Button-5>")
+            chat_canvas.unbind_all("<MouseWheel>")
+
+    chat_canvas.bind("<Enter>", bind_chat_mousewheel)
+    chat_canvas.bind("<Leave>", unbind_chat_mousewheel)
 
     chat_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
 
-    input_canvas = tk.Canvas(WIN, width=400, height=75, bg="#212121", highlightthickness=2)
-    input_canvas.pack(fill=tk.X, padx=10, pady=20)
+    input_frame = tk.Frame(WIN, bg="#212121", highlightthickness=2)
+    # Create a sub-frame for textbox and scrollbar
+    textbox_frame = tk.Frame(input_frame, bg="#212121")
+    textbox_frame.pack(fill=tk.X, expand=False, padx=10, pady=10)
+
+    textbox = tk.Text(textbox_frame, bg="#303030", fg="#FFFFFF", font=("Roboto", 14), wrap=tk.WORD, height=8)  # ~8 lines tall
+    textbox.pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+    textbox_scrollbar = tk.Scrollbar(textbox_frame, orient=tk.VERTICAL, command=textbox.yview)
+    textbox_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+    textbox.config(yscrollcommand=textbox_scrollbar.set)
+
+    send_button = tk.Button(input_frame, text="Send", command=lambda: send_message(WIN, textbox, log_name), bg="#AFAFAF", fg="#2F2F2F", font=("Roboto", 12))
+    send_button.pack(side=tk.RIGHT, padx=10, pady=10)
+    input_frame.pack(fill=tk.X, padx=10, pady=20)
+
 
     header_canvas = WIN.winfo_children()[0]  #Get the header canvas from window
     back_button = tk.Label(header_canvas, text="X", bg="#3F3F3F", fg="#AFAFAF", font=("Roboto", 12), padx=10, pady=5)
@@ -248,8 +298,8 @@ def display_chat(WIN, log_name):
     back_button.pack(side=tk.RIGHT, padx=10, pady=10)
     for item in lines:
         text, timestamp, user_speaker = item
-        textbox = tk.Label(chat_sub_frame, text=text, bg="#303030", fg="#FFFFFF", font=("Roboto", 14), justify=tk.LEFT, wraplength=350, padx=10, pady=5)
-        textbox.pack(anchor=tk.E if user_speaker else tk.W, padx=10, pady=10)
+        textshow = tk.Label(chat_sub_frame, text=text, bg="#303030", fg="#FFFFFF", font=("Roboto", 14), justify=tk.LEFT, wraplength=390, padx=10, pady=5)
+        textshow.pack(anchor=tk.E if user_speaker else tk.W, padx=10, pady=10)
 
         
 def main():

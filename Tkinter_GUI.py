@@ -1,10 +1,13 @@
 import tkinter as tk
 import tkinter.simpledialog as simpledialog
+from transformer import Transformer
+import generate
 import os
 import json
 import uuid
 import time
 import re
+import threading
 import platform
 from datetime import datetime
 
@@ -33,7 +36,14 @@ def clear_window(WIN):
     header_canvas.pack(fill=tk.X, padx=10, pady=10)
 
 
-def new_chat(WIN):
+def initiate_model():
+    model = Transformer(vocab_size=50257, d_model=256, max_len=2048, num_heads=8, num_layers=8)
+    model = generate.load_model(model)
+    tokenizer = generate.load_tokenizer()
+    return model, tokenizer
+
+
+def new_chat(WIN, model, tokenizer):
     chat_name = simpledialog.askstring("New Chat", "Enter chat name:")
     if chat_name:
         fileid = (uuid.uuid4().hex)[:16] # Generate a unique ID for the chat
@@ -49,10 +59,10 @@ def new_chat(WIN):
         log_path = os.path.join('chat_logs', f'{fileid}.jsonl')
         with open(log_path, 'w') as file:
             file.write(json.dumps(log) + '\n')
-        display_chat(WIN, fileid)  # Display the new chat window
-        
+        display_chat(WIN, fileid, model, tokenizer)  # Display the new chat window
 
-def rename_log(WIN, log_id):
+
+def rename_log(WIN, log_id, model, tokenizer):
     log_id = log_id+'.jsonl' if not log_id.endswith('.json') else log_id
     print(f"Renaming log: {log_id}")
     log_path = os.path.join('chat_logs', log_id)
@@ -65,7 +75,7 @@ def rename_log(WIN, log_id):
             lines[0] = json.dumps(header) + "\n"
             with open(log_path, 'w') as file:
                 file.writelines(lines)
-            log_menu(WIN)
+            log_menu(WIN, model, tokenizer)
 
 
 def delete_log(WIN, log_id):
@@ -78,7 +88,7 @@ def delete_log(WIN, log_id):
     log_menu(WIN)
 
 
-def log_menu(WIN):
+def log_menu(WIN, model, tokenizer):
     clear_window(WIN)
     try:
         log_path = os.path.join('chat_logs')
@@ -99,7 +109,7 @@ def log_menu(WIN):
 
     header_canvas = WIN.winfo_children()[0]  #Get the header canvas from window
     back_button = tk.Label(header_canvas, text="↻", bg="#3F3F3F", fg="#AFAFAF", font=("Roboto", 12), padx=10, pady=5)
-    back_button.bind("<Button-1>", lambda e: log_menu(WIN))  # Bind the click event to log_menu
+    back_button.bind("<Button-1>", lambda e: log_menu(WIN, model, tokenizer))  # Bind the click event to log_menu
     back_button.pack(side=tk.RIGHT, padx=10, pady=10)
 
     log_frame = tk.Frame(WIN, bg="#212121", highlightthickness=0)
@@ -132,12 +142,12 @@ def log_menu(WIN):
         log_text = tk.Frame(log_button, bg="#303030")
         log_button_label = tk.Label(log_text, text=f"{log_name}", bg="#303030", fg="#FFFFFF", font=("Roboto", 16), justify=tk.LEFT, wraplength=300)
         log_button_metadata = tk.Label(log_text, text=f"Created: {conv_time(log_created)} - Last accessed: {conv_time(log_last_accessed)}", bg="#303030", fg="#FFFFFF", font=("Roboto", 8), justify=tk.LEFT, wraplength=300)
-        log_text.bind("<Button-1>", lambda e, name=file_name: display_chat(WIN, name))
+        log_text.bind("<Button-1>", lambda e, name=file_name: display_chat(WIN, name, model, tokenizer))
         for widget in log_text.winfo_children():
-            widget.bind("<Button-1>", lambda e, name=file_name: display_chat(WIN, name))
+            widget.bind("<Button-1>", lambda e, name=file_name: display_chat(WIN, name, model, tokenizer))
 
         lb_inner_buttons = tk.Frame(log_button, bg="#303030", highlightthickness=0)
-        rename_button = tk.Button(lb_inner_buttons, text="Rename", command=lambda name=file_name: rename_log(WIN, name), bg="#202020", fg="#5F5F5F", font=("Roboto", 10))
+        rename_button = tk.Button(lb_inner_buttons, text="Rename", command=lambda name=file_name: rename_log(WIN, name, model, tokenizer), bg="#202020", fg="#5F5F5F", font=("Roboto", 10))
         delete_button = tk.Button(lb_inner_buttons, text="Delete", command=lambda name=file_name: delete_log(WIN, name), bg="#202020", fg="#5F5F5F", font=("Roboto", 10))
         rename_button.pack(padx=5, pady=5)
         delete_button.pack(padx=5, pady=5)
@@ -151,14 +161,14 @@ def log_menu(WIN):
     new_log_button = tk.Frame(log_sub_frame, bg="#303030", highlightthickness=2)
     new_log_button_label = tk.Label(new_log_button, text="+ Start a New Chat", bg="#303030", fg="#FFFFFF", font=("Roboto", 16), justify=tk.LEFT, wraplength=300)
     new_log_button_label.pack(pady=5, fill=tk.X, padx=10)
-    new_log_button_label.bind("<Button-1>", lambda e: new_chat(WIN))
+    new_log_button_label.bind("<Button-1>", lambda e: new_chat(WIN, model, tokenizer))
     new_log_button.pack(pady=5, fill=tk.X, padx=10)
 
 
 def clean_line(input_text):
     #open the tokeniser file and load the special tokens
-    with open('tokenizers/bpe_tokenizer.json', 'r') as file:
-        tokenizer = json.load(file)
+    with open('equipped/bpe_tokenizer.json', 'r') as file:
+        tokenizer = json.load(file) 
         added_tokens = {token['content'] for token in tokenizer.get('added_tokens', [])}
         escaped_tokens = [re.escape(token) for token in added_tokens]
         pattern = "|".join(escaped_tokens)
@@ -186,11 +196,14 @@ def bind_mousewheel(window, _on_mousewheel, _on_mousewheel_mac):
         window.bind_all("<MouseWheel>", _on_mousewheel_mac)
 
 
-def load_chat_log(WIN, log_name):
+def load_chat_log(WIN, log_name, model, tokenizer):
+    print(f"Loading chat log: {log_name}")
     try:
         lines = []
         log_path = os.path.join('chat_logs', f'{log_name}.jsonl')
+        print(f"Log path: {log_path}")
         with open(log_path, 'r') as file:
+            print("Log file opened successfully")
             chat_data = [json.loads(line) for line in file.readlines()]
             for line in chat_data:
                 if line['speaker'].startswith('speaker'):
@@ -201,19 +214,34 @@ def load_chat_log(WIN, log_name):
                         user_speaker = False
                     text = clean_line(line['text'])
                     lines.append((text, timestamp, user_speaker))
+        print("Chat log loaded successfully")
+        print(f"Lines loaded: {len(lines)}")
         return lines
 
-    except FileNotFoundError:
-        print(f"Log file {log_name} does not exist.")
+    except Exception as e:
+        print(f"Error loading chat log: {e}")
         #give user a message and return to log menu
-        log_menu(WIN)
+        log_menu(WIN, model, tokenizer)
 
 
-def call_model():
-    pass
+def call_model(WIN, model, tokenizer, log_name):
+    prompt = ""
+    lines = load_chat_log(WIN, log_name, model, tokenizer)
+    for text, timestamp, user_speaker in lines:
+        if user_speaker:
+            prompt += f"<speaker1> {text}\n"
+        else:
+            prompt += f"<speaker2> {text}\n"
+        print(f"Current Prompt: {prompt}")
+    ai_response = generate.generate_text(model, tokenizer, prompt)
+    timestamp = time.time()
+    with open(os.path.join('chat_logs', f'{log_name}.jsonl'), 'a') as file:
+        json.dump({"speaker": "speaker2", "text": ai_response, "timestamp": timestamp}, file)
+        file.write("\n")
+    display_chat(WIN, log_name, model, tokenizer)  #Refresh the chat display to show the new response
 
 
-def send_message(WIN, textbox, log_name):
+def send_message(WIN, textbox, log_name, model, tokenizer):
     user_ipt_text = textbox.get("1.0", tk.END).strip()
     if user_ipt_text:
         timestamp = time.time()
@@ -221,13 +249,14 @@ def send_message(WIN, textbox, log_name):
             json.dump({"speaker": "speaker1", "text": user_ipt_text, "timestamp": timestamp}, file)
             file.write("\n")
         textbox.delete("1.0", tk.END)  # Clear the textbox after sending
-        display_chat(WIN, log_name)  # Refresh the chat display to show the new
-        call_model()
+        display_chat(WIN, log_name, model, tokenizer)  # Refresh the chat display to show the new
+        thread = threading.Thread(target=call_model, args=(WIN, model, tokenizer, log_name))
+        thread.start()
 
 
-def display_chat(WIN, log_name):
+def display_chat(WIN, log_name, model, tokenizer):
     loading_screen(WIN)
-    lines = load_chat_log(WIN, log_name)
+    lines = load_chat_log(WIN, log_name, model, tokenizer)
     clear_window(WIN) 
     chat_frame = tk.Frame(WIN, bg="#212121", highlightthickness=1, height=50)
     chat_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
@@ -287,14 +316,14 @@ def display_chat(WIN, log_name):
     textbox_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
     textbox.config(yscrollcommand=textbox_scrollbar.set)
 
-    send_button = tk.Button(input_frame, text="Send", command=lambda: send_message(WIN, textbox, log_name), bg="#AFAFAF", fg="#2F2F2F", font=("Roboto", 12))
+    send_button = tk.Button(input_frame, text="Send", command=lambda: send_message(WIN, textbox, log_name, model, tokenizer), bg="#AFAFAF", fg="#2F2F2F", font=("Roboto", 12))
     send_button.pack(side=tk.RIGHT, padx=10, pady=10)
     input_frame.pack(fill=tk.X, padx=10, pady=20)
 
 
     header_canvas = WIN.winfo_children()[0]  #Get the header canvas from window
     back_button = tk.Label(header_canvas, text="X", bg="#3F3F3F", fg="#AFAFAF", font=("Roboto", 12), padx=10, pady=5)
-    back_button.bind("<Button-1>", lambda e: log_menu(WIN))  # Bind the click event to log_menu
+    back_button.bind("<Button-1>", lambda e: log_menu(WIN, model, tokenizer))  # Bind the click event to log_menu
     back_button.pack(side=tk.RIGHT, padx=10, pady=10)
     for item in lines:
         text, timestamp, user_speaker = item
@@ -304,7 +333,8 @@ def display_chat(WIN, log_name):
         
 def main():
     WIN = create_window()
-    log_menu(WIN)
+    model, tokenizer = initiate_model()
+    log_menu(WIN, model, tokenizer)  # Show the log menu on startup
     WIN.mainloop()
 
 if __name__ == "__main__":

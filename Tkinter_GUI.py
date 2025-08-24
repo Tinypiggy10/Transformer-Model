@@ -223,17 +223,31 @@ def load_chat_log(WIN, log_name, model, tokenizer):
         #give user a message and return to log menu
         log_menu(WIN, model, tokenizer)
 
+active_thread = None
+stop_event = threading.Event()
 
 def call_model(WIN, model, tokenizer, log_name):
+    if stop_event.is_set():
+        print("Thread terminated at start")
+        return
     prompt = ""
     lines = load_chat_log(WIN, log_name, model, tokenizer)
     for text, timestamp, user_speaker in lines:
+        if stop_event.is_set():
+            print("Thread terminated before prompt build")
+            return
         if user_speaker:
             prompt += f"<speaker1> {text}\n"
         else:
             prompt += f"<speaker2> {text}\n"
         print(f"Current Prompt: {prompt}")
-    ai_response = generate.generate_text(model, tokenizer, prompt)
+    if stop_event.is_set():
+        print("Thread terminated before generation")
+        return
+    ai_response = generate.generate_text(model, tokenizer, prompt) #generate response using model
+    if stop_event.is_set():
+        print("Thread terminated after generation")
+        return
     timestamp = time.time()
     with open(os.path.join('chat_logs', f'{log_name}.jsonl'), 'a') as file:
         json.dump({"speaker": "speaker2", "text": ai_response, "timestamp": timestamp}, file)
@@ -242,22 +256,32 @@ def call_model(WIN, model, tokenizer, log_name):
 
 
 def send_message(WIN, textbox, log_name, model, tokenizer):
+    global active_thread, stop_event
     user_ipt_text = textbox.get("1.0", tk.END).strip()
     if user_ipt_text:
         timestamp = time.time()
         with open(os.path.join('chat_logs', f'{log_name}.jsonl'), 'a') as file:
             json.dump({"speaker": "speaker1", "text": user_ipt_text, "timestamp": timestamp}, file)
             file.write("\n")
-        textbox.delete("1.0", tk.END)  # Clear the textbox after sending
-        display_chat(WIN, log_name, model, tokenizer)  # Refresh the chat display to show the new
-        thread = threading.Thread(target=call_model, args=(WIN, model, tokenizer, log_name))
-        thread.start()
+        textbox.delete("1.0", tk.END)
+        # Refresh chat without loading screen and preserve scroll position
+        display_chat(WIN, log_name, model, tokenizer, skip_loading=True)
+        # Set stop_event and wait for previous thread to exit
+        if active_thread is not None and active_thread.is_alive():
+            stop_event.set()
+            active_thread.join(timeout=5)  # Wait max 5 seconds for thread to exit
+        stop_event.clear()
+        active_thread = threading.Thread(target=call_model, args=(WIN, model, tokenizer, log_name))
+        active_thread.daemon = True
+        active_thread.start()
 
 
-def display_chat(WIN, log_name, model, tokenizer):
-    loading_screen(WIN)
+def display_chat(WIN, log_name, model, tokenizer, skip_loading=False):
+    if not skip_loading:
+        pass
+        #loading_screen(WIN)
     lines = load_chat_log(WIN, log_name, model, tokenizer)
-    clear_window(WIN) 
+    clear_window(WIN)
     chat_frame = tk.Frame(WIN, bg="#212121", highlightthickness=1, height=50)
     chat_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
     chat_frame.pack_propagate(False)
@@ -270,7 +294,6 @@ def display_chat(WIN, log_name, model, tokenizer):
 
     def on_frame_configure(event):
         chat_canvas.configure(scrollregion=chat_canvas.bbox("all"))
-        print("Scrollregion:", chat_canvas.bbox("all"))
     def on_canvas_configure(event):
         chat_canvas.itemconfig(chat_window, width=event.width)
     def _on_mousewheel(event):
@@ -316,6 +339,17 @@ def display_chat(WIN, log_name, model, tokenizer):
     textbox_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
     textbox.config(yscrollcommand=textbox_scrollbar.set)
 
+    def on_enter(event):
+        # Shift pressed: event.state & 0x0001 (Shift mask)
+        if event.state & 0x0001:
+            textbox.insert(tk.INSERT, "\n")
+            return "break"
+        else:
+            send_message(WIN, textbox, log_name, model, tokenizer)
+            return "break"
+
+    textbox.bind("<Return>", on_enter)
+
     send_button = tk.Button(input_frame, text="Send", command=lambda: send_message(WIN, textbox, log_name, model, tokenizer), bg="#AFAFAF", fg="#2F2F2F", font=("Roboto", 12))
     send_button.pack(side=tk.RIGHT, padx=10, pady=10)
     input_frame.pack(fill=tk.X, padx=10, pady=20)
@@ -327,10 +361,19 @@ def display_chat(WIN, log_name, model, tokenizer):
     back_button.pack(side=tk.RIGHT, padx=10, pady=10)
     for item in lines:
         text, timestamp, user_speaker = item
-        textshow = tk.Label(chat_sub_frame, text=text, bg="#303030", fg="#FFFFFF", font=("Roboto", 14), justify=tk.LEFT, wraplength=390, padx=10, pady=5)
-        textshow.pack(anchor=tk.E if user_speaker else tk.W, padx=10, pady=10)
+        text_item = tk.Frame(chat_sub_frame, bg="#303030", padx=5, pady=5)
+        textshow = tk.Label(text_item, text=text, bg="#303030", fg="#FFFFFF", font=("Roboto", 14), justify=tk.LEFT, wraplength=390)
+        time = conv_time(timestamp)
+        tstamp_display = tk.Label(text_item, text=time, bg="#303030", fg="#AFAFAF", font=("Roboto", 8), justify=tk.LEFT, wraplength=390)
+        textshow.pack(anchor="w", padx=5, pady=0)
+        tstamp_display.pack(anchor="w", padx=5, pady=0)
+        text_item.pack(anchor=tk.E if user_speaker else tk.W, padx=5, pady=5)
 
-        
+    # Scroll to bottom ONCE after populating messages
+    chat_canvas.update_idletasks()
+    chat_canvas.yview_moveto(1.0)
+
+
 def main():
     WIN = create_window()
     model, tokenizer = initiate_model()

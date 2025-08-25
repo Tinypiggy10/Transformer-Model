@@ -10,22 +10,23 @@ class BPE:
         self.min_frequency = min_frequency
         self.tokenizer = tokenizers.Tokenizer(tokenizers.models.BPE())
         self.special_tokens=["<unk>", "<pad>", "<s>", "</s>", "<mask>", #general tokens
-        "<memory>", "</memory>", #memory tokens
         '|<summarize>|', '|</summarize>|', #summary tokens
         "<speaker1>", "<speaker2>", #speaker tokens
         "<neutral>", "<happy>", "<sad>", "<angry>", "<afraid>", "<confused>", "<surprised>", "<disgusted>", #emotion tokens
         "<hopeful>", "<guilty>", "<ashamed>", "<proud>", "<grateful>", "<frustrated>", "<jealous>",
         "<anxious>", "<excited>", "<lonely>", "<hurt>", "<embarrassed>", "<calm>", "<sympathetic>", "<comforting>",
         "<empathetic>", "<encouraging>", "<loving>", "<bored>", "<overwhelmed>", "<dismissive>", "<playful>",
-        "<sarcastic>", "<curious>", "<confident>", "<optimistic>", "<pessimistic>", "<indifferent>", "<nostalgic>",
+        "<sarcastic>", "<curious>", "<confident>", "<optimistic>", "<pessimistic>", "<indifferent>", "<nostalgic>"
         ]
         self.trainer = tokenizers.trainers.BpeTrainer(
             vocab_size=self.vocab_size,
             min_frequency=self.min_frequency,
             special_tokens=self.special_tokens
         )
-        
-        
+        self.tokenizer.pre_tokenizer = tokenizers.pre_tokenizers.Whitespace()
+        self.tokenizer.post_processor = tokenizers.processors.ByteLevel()
+        self.tokenizer.enable_padding()
+        self.tokenizer.enable_truncation()
 
 def main():
     corpus = []

@@ -38,8 +38,16 @@ def clear_window(WIN):
 
 def initiate_model():
     model = Transformer(vocab_size=50257, d_model=256, max_len=2048, num_heads=8, num_layers=8)
-    model = generate.load_model(model)
-    tokenizer = generate.load_tokenizer()
+    try:
+        model = generate.load_model(model)
+    except Exception as e:
+        print("An error occured loading the model:", e)
+        model = None
+    try:
+        tokenizer = generate.load_tokenizer()
+    except Exception as e:
+        print("An error occured loading the tokenizer:", e)
+        tokenizer = None
     return model, tokenizer
 
 
@@ -48,13 +56,11 @@ def new_chat(WIN, model, tokenizer):
     if chat_name:
         fileid = (uuid.uuid4().hex)[:16] # Generate a unique ID for the chat
         created = time.time()
-        last_accessed = created
         log = {
             "speaker": "metadata",
             "fileid": fileid,
             "name": chat_name,
             "created": created,
-            "last_accessed": last_accessed
         }
         log_path = os.path.join('chat_logs', f'{fileid}.jsonl')
         with open(log_path, 'w') as file:
@@ -78,21 +84,25 @@ def rename_log(WIN, log_id, model, tokenizer):
             log_menu(WIN, model, tokenizer)
 
 
-def delete_log(WIN, log_id):
+def delete_log(WIN, log_id, model, tokenizer):
     log_id = log_id+'.jsonl' if not log_id.endswith('.jsonl') else log_id
     log_path = os.path.join('chat_logs', log_id)
     if os.path.exists(log_path):
         os.remove(log_path)
     else:
         print(f"Log file {log_id} does not exist.")
-    log_menu(WIN)
+    log_menu(WIN, model, tokenizer)
 
 
 def log_menu(WIN, model, tokenizer):
     clear_window(WIN)
-    try:
+    print("Displaying log menu")
+    log_path = 'chat_logs'
+    if os.path.exists(log_path):
         log_path = os.path.join('chat_logs')
-    except FileNotFoundError:
+        print(f"Chat log storage found: {log_path}")
+    else:
+        print("Chat logs not found, generating new folder...")
         os.makedirs('chat_logs')
     chat_log_list = []
     for item in os.listdir(log_path):
@@ -104,8 +114,7 @@ def log_menu(WIN, model, tokenizer):
                 file_name = log['fileid']
                 log_name = log['name']
                 log_created = log['created']
-                log_last_accessed = log['last_accessed']
-                chat_log_list.append([file_name, log_name, log_created, log_last_accessed])
+                chat_log_list.append([file_name, log_name, log_created])
 
     header_canvas = WIN.winfo_children()[0]  #Get the header canvas from window
     back_button = tk.Label(header_canvas, text="↻", bg="#3F3F3F", fg="#AFAFAF", font=("Roboto", 12), padx=10, pady=5)
@@ -136,19 +145,19 @@ def log_menu(WIN, model, tokenizer):
     log_canvas.pack(fill=tk.BOTH, padx=10, pady=10)
     log_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
     for log in chat_log_list:
-        file_name, log_name, log_created, log_last_accessed = log
+        file_name, log_name, log_created = log
         log_button = tk.Frame(log_sub_frame, bg="#303030", highlightthickness=2)
 
         log_text = tk.Frame(log_button, bg="#303030")
         log_button_label = tk.Label(log_text, text=f"{log_name}", bg="#303030", fg="#FFFFFF", font=("Roboto", 16), justify=tk.LEFT, wraplength=300)
-        log_button_metadata = tk.Label(log_text, text=f"Created: {conv_time(log_created)} - Last accessed: {conv_time(log_last_accessed)}", bg="#303030", fg="#FFFFFF", font=("Roboto", 8), justify=tk.LEFT, wraplength=300)
+        log_button_metadata = tk.Label(log_text, text=f"Created: {conv_time(log_created)}", bg="#303030", fg="#FFFFFF", font=("Roboto", 8), justify=tk.LEFT, wraplength=300)
         log_text.bind("<Button-1>", lambda e, name=file_name: display_chat(WIN, name, model, tokenizer))
         for widget in log_text.winfo_children():
             widget.bind("<Button-1>", lambda e, name=file_name: display_chat(WIN, name, model, tokenizer))
 
         lb_inner_buttons = tk.Frame(log_button, bg="#303030", highlightthickness=0)
         rename_button = tk.Button(lb_inner_buttons, text="Rename", command=lambda name=file_name: rename_log(WIN, name, model, tokenizer), bg="#202020", fg="#5F5F5F", font=("Roboto", 10))
-        delete_button = tk.Button(lb_inner_buttons, text="Delete", command=lambda name=file_name: delete_log(WIN, name), bg="#202020", fg="#5F5F5F", font=("Roboto", 10))
+        delete_button = tk.Button(lb_inner_buttons, text="Delete", command=lambda name=file_name: delete_log(WIN, name, model, tokenizer), bg="#202020", fg="#5F5F5F", font=("Roboto", 10))
         rename_button.pack(padx=5, pady=5)
         delete_button.pack(padx=5, pady=5)
 
@@ -244,7 +253,14 @@ def call_model(WIN, model, tokenizer, log_name):
     if stop_event.is_set():
         print("Thread terminated before generation")
         return
-    ai_response = generate.generate_text(model, tokenizer, prompt) #generate response using model
+    if model != None or tokenizer != None:
+        try:
+            ai_response = generate.generate_text(model, tokenizer, prompt, context_window=1000, max_output=100, k=5, temp=1.0) #generate response using model
+        except Exception as e:
+            print("Error during response generation:",e)
+    else:
+        print("Model or tokenizer is missing, response cannot be generated")
+        tk.messagebox.showerror("Error", "Model or tokenizer is missing, response cannot be generated")
     if stop_event.is_set():
         print("Thread terminated after generation")
         return
@@ -280,6 +296,10 @@ def display_chat(WIN, log_name, model, tokenizer, skip_loading=False):
     if not skip_loading:
         pass
         #loading_screen(WIN)
+    if model is None or tokenizer is None:
+        tk.messagebox.showerror("Error", "Model or tokenizer could not be found. Please ensure they are in the 'equipped' folder, then restart the program.")
+        log_menu(WIN, model, tokenizer)
+        return
     lines = load_chat_log(WIN, log_name, model, tokenizer)
     clear_window(WIN)
     chat_frame = tk.Frame(WIN, bg="#212121", highlightthickness=1, height=50)

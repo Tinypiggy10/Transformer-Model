@@ -30,14 +30,20 @@ def sample_token(logits, k=5, temp=1.0):
     selected_token = top_k_indices[0][sampled_index]  # Add [0] to index first dimension
     return selected_token.unsqueeze(0)  # Return the selected token index as a single-element tensor
 
+def trim_to_max_length(input_ids, context_window):
+    if len(input_ids) > context_window:
+        return input_ids[-context_window:]
+    return input_ids
 
-def generate_text(model, tokenizer, prompt, max_length=100, k=5, temp=1.0):
+def generate_text(model, tokenizer, prompt, context_window=1000, max_output=100, k=5, temp=1.0):
     model.eval()  # Set the model to evaluation mode
     input_ids = tokenizer.encode(prompt).ids  # Encode the prompt to input IDs
+    print("Tokens submitted:",str(len(input_ids)))
+    input_ids = trim_to_max_length(input_ids, context_window)  # Trim input IDs to context_window
     input_tensor = torch.tensor(input_ids).unsqueeze(0)  # Add batch dimension
 
     with torch.no_grad():  # Disable gradient calculation
-        for _ in range(max_length):
+        for _ in range(max_output):
             outputs = model(input_tensor)  # Forward pass through the model
             logits = outputs[:, -1, :]  # Get logits for the last token
             next_token = sample_token(logits, k=k, temp=temp)  # Sample the next token

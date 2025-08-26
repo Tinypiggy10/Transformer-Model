@@ -15,13 +15,6 @@ import select
 import signal
 import shutil
 
-#parameters
-vocab_size = 50257
-d_model = 256  #Reduced for faster training
-max_len = 2048
-num_heads = 8
-num_layers = 8
-
 
 class TextDataset:
     def __init__(self, data, tokenizer, max_len=2048):
@@ -330,12 +323,20 @@ def emergency_exit(sig, frame, model, optimiser, manual=False):
 
 
 def main():
-    # Model loading/creation logic
+    #model parameters
+    vocab_size = 50257
+    d_model = 256
+    max_len = 2048
+    num_heads = 8
+    num_layers = 8
+
+    #choose new or load model
     load_choice = input("Would you like to load an existing model? (y/n): ").lower()
     model = None
     optimiser = None
     
     if load_choice == 'n':
+        #load new model
         print("Generating a new model with default parameters...")
         model = Transformer(vocab_size, d_model, max_len, num_heads, num_layers)
         print("New model created!")

@@ -28,7 +28,6 @@ class Positional_Encoding(nn.Module):  # Correct inheritance
 class Multi_Head_Attention(nn.Module):  # Correct inheritance
     def __init__(self, d_model=256, num_heads=8, max_len=2048, dropout=0.1):
         super().__init__()
-        print(f"123789 params, d_model, num_head, max_len, dropout:{d_model, num_heads, max_len, dropout}")
         self.d_model = d_model
         self.num_heads = num_heads
         self.head_dim = d_model // num_heads
@@ -103,4 +102,3 @@ class Transformer(nn.Module):  # Correct inheritance
         for block in self.transformer_blocks:
             x = block(x)
         return self.output_layer(x)  # Project to vocab size
-        #return self.output_layer(x[:, -1, :])  # Project only the last vector (final token) to vocab size

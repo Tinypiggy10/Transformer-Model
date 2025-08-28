@@ -26,7 +26,6 @@ class BPE:
         self.tokenizer.pre_tokenizer = tokenizers.pre_tokenizers.Whitespace()
         self.tokenizer.post_processor = tokenizers.processors.ByteLevel()
         self.tokenizer.enable_padding()
-        self.tokenizer.enable_truncation()
 
 def main():
     corpus = []
@@ -45,7 +44,7 @@ def main():
                 except ValueError:
                     print("Invalid input for limit percentage. Using 100% of the dataset.")
                     limit = lines
-                cols = input("Useful Rows for " + file + " (x,y,z): ")
+                cols = input("Useful Columns for " + file + " (x,y,z): ")
                 for counter, row in enumerate(rows):  # Iterate over the stored rows
                     if counter >= limit:
                         break
@@ -69,12 +68,17 @@ def main():
         encoded = BPE_tokenizer.tokenizer.encode(special_token)
         print(f"{special_token}: {encoded.tokens}")
     # Save the tokenizer to a file
-    filename = input("Enter Save File Name (without extension): ")
-    save_path = f'tokenizers/{filename}.json'
+    filename = input("Enter Save File Name (default 'bpe_tokenizer'): ")
+    if not filename:
+        filename = "bpe_tokenizer"
+    if not filename.endswith('.json'):
+        filename = filename+".json"
+    save_path = f'tokenizers/{filename}'
     save_dir = os.path.dirname(save_path)
     if not os.path.exists(save_dir):
         os.makedirs(save_dir)  # Create the directory if it doesn't exist
     BPE_tokenizer.tokenizer.save(save_path)  # Save the tokenizer to the specified path
+    return filename
 
 
 if __name__ == "__main__":

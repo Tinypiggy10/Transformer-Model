@@ -1,8 +1,6 @@
 import torch
-import torch.nn as nn
 import tokenizers
 import os
-import csv
 
 
 def load_model(model):
@@ -41,14 +39,17 @@ def generate_text(model, tokenizer, prompt, context_window=1000, max_output=100,
     print("Tokens submitted:",str(len(input_ids)))
     input_ids = trim_to_max_length(input_ids, context_window)  # Trim input IDs to context_window
     input_tensor = torch.tensor(input_ids).unsqueeze(0)  # Add batch dimension
+    generated_tokens = []
 
     with torch.no_grad():  # Disable gradient calculation
         for _ in range(max_output):
             outputs = model(input_tensor)  # Forward pass through the model
             logits = outputs[:, -1, :]  # Get logits for the last token
             next_token = sample_token(logits, k=k, temp=temp)  # Sample the next token
+            generated_tokens.append(next_token.item()) # Store the generated token
             input_tensor = torch.cat((input_tensor, next_token.unsqueeze(0)), dim=1)  # Append the sampled token
+            input_tensor = input_tensor[:, -context_window:]
             if next_token.item() == tokenizer.token_to_id('</s>') or next_token.item() == tokenizer.token_to_id('<speaker1>'):
                 break
-    generated_text = tokenizer.decode(input_tensor[0].tolist())  # Decode the generated IDs to text
+    generated_text = tokenizer.decode(generated_tokens)
     return generated_text  # Return the generated text
